@@ -7,9 +7,8 @@
         <MainSource>DragTree.dpr</MainSource>
         <Base>True</Base>
         <Config Condition="'$(Config)'==''">Release</Config>
-        <Platform Condition="'$(Platform)'==''">Win64</Platform>
+        <Platform Condition="'$(Platform)'==''">iOSDevice64</Platform>
         <TargetedPlatforms>558099</TargetedPlatforms>
-        <ProjectName Condition="'$(ProjectName)'==''">DragTree</ProjectName>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Config)'=='Base' or '$(Base)'!=''">
         <Base>true</Base>
@@ -143,7 +142,7 @@
         <Android_SplashImage470>Icons\Android\Splash\SplashImage_470x320.png</Android_SplashImage470>
         <Android_SplashImage640>Icons\Android\Splash\SplashImage_640x480.png</Android_SplashImage640>
         <Android_SplashImage960>Icons\Android\Splash\SplashImage_960x720.png</Android_SplashImage960>
-        <VerInfo_Build>1</VerInfo_Build>
+        <VerInfo_Build>4</VerInfo_Build>
         <Android_BackgroundColor>#121212</Android_BackgroundColor>
         <Android_DarkBackgroundColor>#121212</Android_DarkBackgroundColor>
         <Android_NotificationAccentColor>#000000</Android_NotificationAccentColor>
@@ -156,7 +155,7 @@
     <PropertyGroup Condition="'$(Base_iOSDevice64)'!=''">
         <VerInfo_Keys>CFBundleName=$(MSBuildProjectName);CFBundleDevelopmentRegion=en;CFBundleDisplayName=Drag Tree;CFBundleIdentifier=com.johnhutch123.$(MSBuildProjectName);CFBundleInfoDictionaryVersion=7.1;CFBundleVersion=2.0.0;CFBundleShortVersionString=2.0.0;CFBundlePackageType=APPL;CFBundleSignature=????;LSRequiresIPhoneOS=true;CFBundleAllowMixedLocalizations=YES;CFBundleExecutable=$(MSBuildProjectName);UIDeviceFamily=iPhoneAndiPad;UISupportedInterfaceOrientations=UIInterfaceOrientationPortrait;UIBackgroundModes=;ITSAppUsesNonExemptEncryption=false</VerInfo_Keys>
         <VerInfo_UIDeviceFamily>iPhoneAndiPad</VerInfo_UIDeviceFamily>
-        <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
+        <VerInfo_BundleId>com.johnhutch123.$(ModuleName)</VerInfo_BundleId>
         <BT_BuildType>Debug</BT_BuildType>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Base_iOSSimARM64)'!=''">
@@ -227,11 +226,11 @@
         <VerInfo_AutoIncVersion>true</VerInfo_AutoIncVersion>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_2_iOSDevice64)'!=''">
-        <VerInfo_Keys>CFBundleName=$(MSBuildProjectName);CFBundleDevelopmentRegion=en;CFBundleDisplayName=Drag Tree;CFBundleIdentifier=com.johnhutch123.DragTree;CFBundleInfoDictionaryVersion=7.1;CFBundleVersion=2.0.0;CFBundleShortVersionString=2.0.0;CFBundlePackageType=APPL;CFBundleSignature=????;LSRequiresIPhoneOS=true;CFBundleAllowMixedLocalizations=YES;CFBundleExecutable=$(MSBuildProjectName);UIDeviceFamily=iPhone;UISupportedInterfaceOrientations=UIInterfaceOrientationPortrait;UIBackgroundModes=;ITSAppUsesNonExemptEncryption=false</VerInfo_Keys>
+        <VerInfo_Keys>CFBundleName=$(MSBuildProjectName);CFBundleDevelopmentRegion=en;CFBundleDisplayName=Drag Tree;CFBundleIdentifier=com.johnhutch123.DragTree;CFBundleInfoDictionaryVersion=7.1;CFBundleVersion=2.0.6;CFBundleShortVersionString=2.0.0;CFBundlePackageType=APPL;CFBundleSignature=????;LSRequiresIPhoneOS=true;CFBundleAllowMixedLocalizations=YES;CFBundleExecutable=$(MSBuildProjectName);UIDeviceFamily=iPhone;UISupportedInterfaceOrientations=UIInterfaceOrientationPortrait;UIBackgroundModes=;ITSAppUsesNonExemptEncryption=false</VerInfo_Keys>
         <VerInfo_UIDeviceFamily>iPhone</VerInfo_UIDeviceFamily>
         <VerInfo_BundleId>com.johnhutch123.DragTree</VerInfo_BundleId>
         <VerInfo_AutoIncVersion>true</VerInfo_AutoIncVersion>
-        <VerInfo_Build>2</VerInfo_Build>
+        <VerInfo_Build>6</VerInfo_Build>
         <iPhone_AppIcon120>Icons\iOS\iPhone_AppIcon_120x120.png</iPhone_AppIcon120>
         <iPhone_AppIcon180>Icons\iOS\iPhone_AppIcon_180x180.png</iPhone_AppIcon180>
         <iOS_AppStore1024>Icons\iOS\iOS_AppStore_1024x1024.png</iOS_AppStore1024>
@@ -242,6 +241,19 @@
         <iPhone_Notification40>Icons\iOS\iPad_Notification_40x40.png</iPhone_Notification40>
         <iPhone_Notification60>Icons\iOS\iPhone_Notification_60x60.png</iPhone_Notification60>
         <IOSTransportSecFeat>false</IOSTransportSecFeat>
+        <PF_DevDebug>Apple Development: John Hutchinngs (A3RLC3743D)</PF_DevDebug>
+        <PF_MobileProvisionDebug>52af8278-99d2-416c-bbf6-81353aabfde3</PF_MobileProvisionDebug>
+        <PF_DevTeamIdDebug>H629R256G5</PF_DevTeamIdDebug>
+        <PF_MobileProvisionPathDebug>/Users/john/Library/Developer/Xcode/UserData/Provisioning Profiles/52af8278-99d2-416c-bbf6-81353aabfde3.mobileprovision</PF_MobileProvisionPathDebug>
+        <PF_KeyChainAccessDebug>H629R256G5.com.johnhutch123.DragTree;com.apple.token;</PF_KeyChainAccessDebug>
+        <PF_AppIdentifierDebug>H629R256G5.*</PF_AppIdentifierDebug>
+        <PF_EntitlementExtraKeyValuesDebug>&lt;key&gt;get-task-allow&lt;/key&gt;
+	&lt;true/&gt;
+	&lt;key&gt;com.apple.developer.team-identifier&lt;/key&gt;
+	&lt;string&gt;H629R256G5&lt;/string&gt;
+	</PF_EntitlementExtraKeyValuesDebug>
+        <PF_AutoMobileProvisionDebug>False</PF_AutoMobileProvisionDebug>
+        <PF_AutoCertificateDebug>False</PF_AutoCertificateDebug>
         <BT_BuildType>AppStore</BT_BuildType>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_2_Win32)'!=''">
