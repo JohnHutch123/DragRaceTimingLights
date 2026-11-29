@@ -226,11 +226,11 @@
         <VerInfo_AutoIncVersion>true</VerInfo_AutoIncVersion>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_2_iOSDevice64)'!=''">
-        <VerInfo_Keys>CFBundleName=$(MSBuildProjectName);CFBundleDevelopmentRegion=en;CFBundleDisplayName=Drag Tree;CFBundleIdentifier=com.johnhutch123.DragTree;CFBundleInfoDictionaryVersion=7.1;CFBundleVersion=2.0.6;CFBundleShortVersionString=2.0.0;CFBundlePackageType=APPL;CFBundleSignature=????;LSRequiresIPhoneOS=true;CFBundleAllowMixedLocalizations=YES;CFBundleExecutable=$(MSBuildProjectName);UIDeviceFamily=iPhone;UISupportedInterfaceOrientations=UIInterfaceOrientationPortrait;UIBackgroundModes=;ITSAppUsesNonExemptEncryption=false</VerInfo_Keys>
+        <VerInfo_Keys>CFBundleName=$(MSBuildProjectName);CFBundleDevelopmentRegion=en;CFBundleDisplayName=Drag Tree;CFBundleIdentifier=com.johnhutch123.DragTree;CFBundleInfoDictionaryVersion=7.1;CFBundleVersion=2.0.8;CFBundleShortVersionString=2.0.0;CFBundlePackageType=APPL;CFBundleSignature=????;LSRequiresIPhoneOS=true;CFBundleAllowMixedLocalizations=YES;CFBundleExecutable=$(MSBuildProjectName);UIDeviceFamily=iPhone;UISupportedInterfaceOrientations=UIInterfaceOrientationPortrait;UIBackgroundModes=;ITSAppUsesNonExemptEncryption=false</VerInfo_Keys>
         <VerInfo_UIDeviceFamily>iPhone</VerInfo_UIDeviceFamily>
         <VerInfo_BundleId>com.johnhutch123.DragTree</VerInfo_BundleId>
         <VerInfo_AutoIncVersion>true</VerInfo_AutoIncVersion>
-        <VerInfo_Build>6</VerInfo_Build>
+        <VerInfo_Build>8</VerInfo_Build>
         <iPhone_AppIcon120>Icons\iOS\iPhone_AppIcon_120x120.png</iPhone_AppIcon120>
         <iPhone_AppIcon180>Icons\iOS\iPhone_AppIcon_180x180.png</iPhone_AppIcon180>
         <iOS_AppStore1024>Icons\iOS\iOS_AppStore_1024x1024.png</iOS_AppStore1024>
@@ -243,18 +243,24 @@
         <IOSTransportSecFeat>false</IOSTransportSecFeat>
         <PF_DevDebug>Apple Development: John Hutchinngs (A3RLC3743D)</PF_DevDebug>
         <PF_MobileProvisionDebug>52af8278-99d2-416c-bbf6-81353aabfde3</PF_MobileProvisionDebug>
-        <PF_DevTeamIdDebug>H629R256G5</PF_DevTeamIdDebug>
-        <PF_MobileProvisionPathDebug>/Users/john/Library/Developer/Xcode/UserData/Provisioning Profiles/52af8278-99d2-416c-bbf6-81353aabfde3.mobileprovision</PF_MobileProvisionPathDebug>
-        <PF_KeyChainAccessDebug>H629R256G5.com.johnhutch123.DragTree;com.apple.token;</PF_KeyChainAccessDebug>
-        <PF_AppIdentifierDebug>H629R256G5.*</PF_AppIdentifierDebug>
-        <PF_EntitlementExtraKeyValuesDebug>&lt;key&gt;get-task-allow&lt;/key&gt;
-	&lt;true/&gt;
-	&lt;key&gt;com.apple.developer.team-identifier&lt;/key&gt;
-	&lt;string&gt;H629R256G5&lt;/string&gt;
-	</PF_EntitlementExtraKeyValuesDebug>
         <PF_AutoMobileProvisionDebug>False</PF_AutoMobileProvisionDebug>
         <PF_AutoCertificateDebug>False</PF_AutoCertificateDebug>
         <BT_BuildType>AppStore</BT_BuildType>
+        <PF_DevAppStore>Apple Distribution: John Hutchinngs (H629R256G5)</PF_DevAppStore>
+        <PF_MobileProvisionAppStore>99a93b49-b6d1-439f-8912-a27bbc71ef31</PF_MobileProvisionAppStore>
+        <PF_DevTeamIdAppStore>H629R256G5</PF_DevTeamIdAppStore>
+        <PF_MobileProvisionPathAppStore>/Users/john/Library/Developer/Xcode/UserData/Provisioning Profiles/99a93b49-b6d1-439f-8912-a27bbc71ef31.mobileprovision</PF_MobileProvisionPathAppStore>
+        <PF_KeyChainAccessAppStore>H629R256G5.com.JohnHutch123.DragTree;com.apple.token;</PF_KeyChainAccessAppStore>
+        <PF_AppIdentifierAppStore>H629R256G5.com.JohnHutch123.DragTree</PF_AppIdentifierAppStore>
+        <PF_EntitlementExtraKeyValuesAppStore>&lt;key&gt;beta-reports-active&lt;/key&gt;
+	&lt;true/&gt;
+	&lt;key&gt;get-task-allow&lt;/key&gt;
+	&lt;false/&gt;
+	&lt;key&gt;com.apple.developer.team-identifier&lt;/key&gt;
+	&lt;string&gt;H629R256G5&lt;/string&gt;
+	</PF_EntitlementExtraKeyValuesAppStore>
+        <PF_AutoMobileProvisionAppStore>False</PF_AutoMobileProvisionAppStore>
+        <PF_AutoCertificateAppStore>False</PF_AutoCertificateAppStore>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_2_Win32)'!=''">
         <AppDPIAwarenessMode>none</AppDPIAwarenessMode>
