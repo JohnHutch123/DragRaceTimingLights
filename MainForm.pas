@@ -2533,6 +2533,7 @@ procedure TfrmMain.UpdateRevs(Dt: Double);
 var
   Target: Double;
   H: Single;
+  GearText: string;
 begin
   if (FRevFill = nil) or (FPads[pdThrottle] = nil) then
     Exit;
@@ -2574,8 +2575,18 @@ begin
   if FRpm <= 0 then
     FPadLabels[pdThrottle].Text := PedalNames[pdThrottle] + sLineBreak + 'engine off'
   else
+  begin
+    // current gear: the car model's gear on the run (Manual or Auto both
+    // shift up on their own), first gear while staged, neutral otherwise
+    if FUserLaunched and (FRuns[FUserLane].State = rsRunning) then
+      GearText := IntToStr(FRuns[FUserLane].Gear)
+    else if FRunning and not FUserLaunched then
+      GearText := '1'
+    else
+      GearText := 'N';
     FPadLabels[pdThrottle].Text := PedalNames[pdThrottle] + sLineBreak +
-      Format('%d rpm', [Round(FRpm / 100) * 100]);
+      Format('%drpm (%s)', [Round(FRpm / 100) * 100, GearText]);
+  end;
 end;
 
 procedure TfrmMain.Launch(ReleaseMs: Double);
