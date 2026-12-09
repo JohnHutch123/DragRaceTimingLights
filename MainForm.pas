@@ -60,9 +60,9 @@ interface
 uses
   System.SysUtils, System.Types, System.UITypes, System.Classes, System.Math,
   System.Diagnostics, System.Generics.Collections, System.IOUtils,
-  System.IniFiles,
+  System.IniFiles, System.DateUtils,
   FMX.Types, FMX.Controls, FMX.Forms, FMX.Graphics, FMX.Objects, FMX.StdCtrls,
-  FMX.Layouts, FMX.Controls.Presentation, FMX.Edit,
+  FMX.Layouts, FMX.Controls.Presentation, FMX.Edit, FMX.Platform,
   CarSim;
 
 const
@@ -80,7 +80,9 @@ const
   MaxDialIn = 9999;  // 99.99 s
   DefaultYourDial = 1250;
   DefaultOtherDial = 1180;
-  HistoryLines = 20;        // runs shown in the history box, one line each
+  MaxHistory = 2000;        // runs kept in the history file, oldest dropped
+  SetRowH = 46;             // Settings and Car screens: height of one row
+  DoneGap = 24;             // extra space above the Done buttons
 
   // engine, for the rev bar and stalling (manual gearbox)
   IdleRpm: Double = 900.0;
@@ -118,6 +120,8 @@ type
   TCarField = (cfPreset, cfPower, cfWeight, cfGears, cfFinal, cfShift, cfLaunch);
   // and its tap-to-change buttons
   TCarCycle = (ccDrive, ccEngine, ccTyres);
+  // how a run ended early, for the history
+  TEarlyEnd = (eeStopped, eeTooFar, eeStalled);
 
   TRunResult = record
     ReactionMs: Double;
@@ -134,6 +138,14 @@ type
     Handicap: Boolean;     // a handicap (dial-in) race
     BrokeOut: Boolean;     // handicap: ran quicker than the dial-in
     RunMode: TRunMode;     // reaction time only, or a race to the line
+    Launched: Boolean;     // you left: ReactionMs is a real reaction time
+    Stopped: Boolean;      // Stop (or Start) pressed before the run ended
+    TooFar: Boolean;       // rolled through the stage beam (a red light)
+    Stalled: Boolean;      // manual gearbox stall
+    When: TDateTime;       // local date and time of the run
+    RaceLength: TRaceLength;
+    Slip: string;          // the time slip, see BuildSlip ('' = none)
+    SlipKept: Boolean;     // Save pressed on the slip: kept in the history file
   end;
 
   TCar = record
@@ -259,6 +271,8 @@ type
     FTabRow: TLayout;
     FTabButtons: array[TSettingTab] of TTapButton;
     FSettingsBox: TLayout;
+    FSettingsDone: TTapButton;
+    FSettingsLaying: Boolean;    // LayoutSettings is running
     FDialRow: TLayout;
     FDialLabels: array[0..1] of TLabel;
     FDialEdits: array[0..1] of TEdit; // 0 = you, 1 = other lane
@@ -278,6 +292,11 @@ type
     // car screen
     FCarPanel: TRectangle;
     FCarValues: array[TCarField] of TLabel;
+    FCarEdits: array[TCarField] of TEdit; // type a value (nil for the preset)
+    FCarUpdating: Boolean;       // UpdateCarTexts is filling in the boxes
+    FCarHost: TLayout;
+    FCarScroll: TVertScrollBox;
+    FCarBox: TLayout;
     FCarCycles: array[TCarCycle] of TTapButton;
     FCarEstimate: TLabel;
     FRepeatTimer: TTimer;        // - / + held down: keep changing
@@ -286,6 +305,31 @@ type
     // time slip
     FSlipPanel: TRectangle;
     FSlipBox: TRectangle;
+    FSlipRows: TLayout;          // rebuilt for each slip
+    FSlipSave: TTapButton;
+    FSlipIdx: Integer;           // FResults entry the slip shows
+
+    // history: the latest runs on the main screen, ALL opens every run
+    FHistoryList: TLayout;
+    FHistoryFit: Integer;        // runs that fit in the box
+    FAllButton: TTapButton;
+    FAllPanel: TRectangle;
+    FAllTitle: TLabel;
+    FAllScroll: TVertScrollBox;
+    FAllList: TLayout;
+
+    // message / confirmation box
+    FDialogPanel: TRectangle;
+    FDialogBox: TRectangle;
+    FDialogTitle: TLabel;
+    FDialogText: TLabel;
+    FDialogOk: TTapButton;
+    FDialogCancel: TTapButton;
+    FDialogAction: TProc;        // run when OK is pressed
+
+    // on-screen keyboard: panels are padded so the boxes stay in view
+    FKeyboardH: Single;
+    FKbTimer: TTimer;
 
     // Android system bars (status bar, navigation bar), see ApplySystemInsets
     FInsetTimer: TTimer;
@@ -326,6 +370,8 @@ type
     procedure GearPaint(Sender: TObject; Canvas: TCanvas);
     procedure FitPanels;
     procedure SettingsDoneClick(Sender: TObject);
+    procedure SettingsBoxResize(Sender: TObject);
+    procedure LayoutSettings;
     procedure UpdateSettingsTexts;
     function CarTitle: string;
     function PowerText(KW: Double): string;
@@ -342,10 +388,51 @@ type
     procedure RepeatTimerTick(Sender: TObject);
     procedure CarCycleClick(Sender: TObject);
     procedure CarDoneClick(Sender: TObject);
+    procedure CarHostResize(Sender: TObject);
+    procedure CarCycleRowResize(Sender: TObject);
+    function CarFieldText(F: TCarField): string;
+    function ApplyCarText(F: TCarField; const S: string): Boolean;
+    procedure ReadCarEdits;
+    procedure CarEditChange(Sender: TObject);
+    procedure EditEnter(Sender: TObject);
+    procedure FormVKShown(Sender: TObject; KeyboardVisible: Boolean;
+      const Bounds: TRect);
+    procedure FormVKHidden(Sender: TObject; KeyboardVisible: Boolean;
+      const Bounds: TRect);
+    procedure KbTimerTick(Sender: TObject);
+    procedure ScrollFocusedIntoView;
     procedure CreateSlipPanel;
-    procedure ShowSlip(const R: TRunResult; const Verdict: string;
-      VerdictColor: TAlphaColor);
+    function BuildSlip(const R: TRunResult; const Verdict: string;
+      VerdictColor: TAlphaColor): string;
+    procedure ShowSlip(Index: Integer);
+    procedure UpdateSlipSave;
+    procedure SlipBtnRowResize(Sender: TObject);
+    procedure SlipSaveClick(Sender: TObject);
     procedure SlipDoneClick(Sender: TObject);
+    procedure CreateHistoryBox;
+    procedure HistoryListResize(Sender: TObject);
+    procedure RefreshHistoryBox;
+    function RTText(const R: TRunResult): string;
+    function ETText(Index: Integer): string;
+    function OutcomeText(Index: Integer): string;
+    procedure MakeRunRow(AParent: TFmxObject; Index: Integer; Y, H: Single;
+      Full: Boolean);
+    procedure RunRowClick(Sender: TObject);
+    procedure OpenRun(Index: Integer);
+    procedure CreateAllPanel;
+    procedure RefreshAllList;
+    procedure AllButtonClick(Sender: TObject);
+    procedure AllDoneClick(Sender: TObject);
+    procedure CreateDialogPanel;
+    procedure ShowDialog(const Title, Text, OkText, CancelText: string;
+      OkColor: TAlphaColor; const Action: TProc);
+    procedure DialogRowResize(Sender: TObject);
+    procedure DialogOkClick(Sender: TObject);
+    procedure DialogCancelClick(Sender: TObject);
+    function OverlayOpen: Boolean;
+    procedure LoadHistory;
+    procedure SaveHistory;
+    procedure RecordEarlyEnd(How: TEarlyEnd);
     procedure FinishRace;
     function TreeSpeedText: string;
     procedure ReadDialEdits;
@@ -383,8 +470,7 @@ implementation
 {$IFDEF ANDROID}
 uses
   Androidapi.JNIBridge, Androidapi.JNI.JavaTypes,
-  Androidapi.JNI.GraphicsContentViewText, Androidapi.Helpers,
-  FMX.Platform;
+  Androidapi.JNI.GraphicsContentViewText, Androidapi.Helpers;
 {$ENDIF}
 
 {$R *.fmx}
@@ -532,7 +618,7 @@ begin
   Result := R.Color;
 end;
 
-function SettingsFile: string;
+function AppDataFile(const Name: string): string;
 var
   Dir: string;
 begin
@@ -545,7 +631,149 @@ begin
 {$ENDIF}
   Result := '';
   if (Dir <> '') and ForceDirectories(Dir) then
-    Result := System.IOUtils.TPath.Combine(Dir, 'DragTree.ini');
+    Result := System.IOUtils.TPath.Combine(Dir, Name);
+end;
+
+function SettingsFile: string;
+begin
+  Result := AppDataFile('DragTree.ini');
+end;
+
+function HistoryFile: string;
+begin
+  // every run, kept between app starts until Clear is pressed
+  Result := AppDataFile('DragTree-history.txt');
+end;
+
+const
+  HistoryHeader = 'DragTreeHistory';
+
+function FloatStr(V: Double): string;
+begin
+  Result := FloatToStr(V, TFormatSettings.Invariant);
+end;
+
+function SlipCell(const S: string): string;
+begin
+  // the slip is stored as text: | between rows, ^ between cells, and the
+  // history file uses tabs between fields, so none of those in a cell
+  Result := StringReplace(S, '|', '/', [rfReplaceAll]);
+  Result := StringReplace(Result, '^', ' ', [rfReplaceAll]);
+  Result := StringReplace(Result, #9, ' ', [rfReplaceAll]);
+end;
+
+{ One run per line, tab separated:
+    date time, run mode, tree, race length, flags, reaction ms, ET, trap
+    speed, other lane's reaction ms, other lane's ET, outcome, time slip.
+  Flags is a letter for each thing that is true (see EncodeRun), so more can
+  be added later without breaking old files. }
+function EncodeRun(const R: TRunResult): string;
+var
+  Flags, Slip: string;
+
+  procedure Flag(IsOn: Boolean; Letter: Char);
+  begin
+    if IsOn then
+      Flags := Flags + Letter;
+  end;
+
+begin
+  Flags := '';
+  Flag(R.Launched, 'L');
+  Flag(R.Foul, 'F');
+  Flag(R.BeforeTree, 'B');
+  Flag(R.Bogged, 'G');
+  Flag(R.Finished, 'N');
+  Flag(R.Handicap, 'H');
+  Flag(R.BrokeOut, 'O');
+  Flag(R.Stopped, 'S');
+  Flag(R.TooFar, 'X');
+  Flag(R.Stalled, 'Z');
+  Flag(R.SlipKept and (R.Slip <> ''), 'K');
+  // only a slip you saved is kept
+  if R.SlipKept then
+    Slip := R.Slip
+  else
+    Slip := '';
+  Result := FormatDateTime('yyyy-mm-dd hh:nn:ss', R.When, TFormatSettings.Invariant)
+    + #9 + IntToStr(Ord(R.RunMode))
+    + #9 + IntToStr(Ord(R.Mode))
+    + #9 + IntToStr(Ord(R.RaceLength))
+    + #9 + Flags
+    + #9 + FloatStr(R.ReactionMs)
+    + #9 + FloatStr(R.ET)
+    + #9 + FloatStr(R.TrapSpeed)
+    + #9 + FloatStr(R.OppReactionMs)
+    + #9 + FloatStr(R.OppET)
+    + #9 + IntToStr(Ord(R.Outcome))
+    + #9 + Slip;
+end;
+
+function ParseStamp(const S: string; out D: TDateTime): Boolean;
+var
+  Y, Mo, Dd, H, Mi, Se: Integer;
+begin
+  // yyyy-mm-dd hh:nn:ss
+  Result := (Length(S) >= 19)
+    and TryStrToInt(Copy(S, 1, 4), Y) and TryStrToInt(Copy(S, 6, 2), Mo)
+    and TryStrToInt(Copy(S, 9, 2), Dd) and TryStrToInt(Copy(S, 12, 2), H)
+    and TryStrToInt(Copy(S, 15, 2), Mi) and TryStrToInt(Copy(S, 18, 2), Se);
+  if Result then
+    Result := TryEncodeDateTime(Y, Mo, Dd, H, Mi, Se, 0, D);
+end;
+
+function DecodeRun(const Line: string; out R: TRunResult): Boolean;
+var
+  P: TArray<string>;
+
+  function Num(I: Integer): Double;
+  begin
+    Result := StrToFloatDef(P[I], 0, TFormatSettings.Invariant);
+  end;
+
+  function Has(Letter: Char): Boolean;
+  begin
+    Result := Pos(Letter, P[4]) > 0;
+  end;
+
+begin
+  R := Default(TRunResult);
+  Result := False;
+  P := Line.Split([#9]);
+  if Length(P) < 11 then
+    Exit;
+  SetLength(P, 12); // an empty slip may have been dropped
+  if not ParseStamp(P[0], R.When) then
+    Exit;
+  R.RunMode := TRunMode(EnsureRange(StrToIntDef(P[1], Ord(rmElapsed)),
+    Ord(Low(TRunMode)), Ord(High(TRunMode))));
+  R.Mode := TTreeMode(EnsureRange(StrToIntDef(P[2], Ord(tmSportsman)),
+    Ord(Low(TTreeMode)), Ord(High(TTreeMode))));
+  R.RaceLength := TRaceLength(EnsureRange(StrToIntDef(P[3], Ord(rlQuarter)),
+    Ord(Low(TRaceLength)), Ord(High(TRaceLength))));
+  R.Launched := Has('L');
+  R.Foul := Has('F');
+  R.BeforeTree := Has('B');
+  R.Bogged := Has('G');
+  R.Finished := Has('N');
+  R.Handicap := Has('H');
+  R.BrokeOut := Has('O');
+  R.Stopped := Has('S');
+  R.TooFar := Has('X');
+  R.Stalled := Has('Z');
+  R.SlipKept := Has('K');
+  R.ReactionMs := Num(5);
+  R.ET := Num(6);
+  R.TrapSpeed := Num(7);
+  R.OppReactionMs := Num(8);
+  R.OppET := Num(9);
+  R.Outcome := TOutcome(EnsureRange(StrToIntDef(P[10], 0),
+    Ord(Low(TOutcome)), Ord(High(TOutcome))));
+  if R.SlipKept then
+    R.Slip := P[11];
+  if R.Slip = '' then
+    R.SlipKept := False;
+  Result := True;
 end;
 
 { TTapButton }
@@ -645,13 +873,16 @@ begin
   FRuns[0] := TCarRun.Create;
   FRuns[1] := TCarRun.Create;
   FResultIdx := -1;
+  FSlipIdx := -1;
   FWinLane := -1;
   FWatch := TStopwatch.StartNew;
   FMultiTouch := HasMultiTouch;
   FitDesktopWindow;
   LoadSettings;
+  LoadHistory;
   CreateButtons;
   ApplyLook;
+  CreateHistoryBox;
   CreatePads;
   FEngineOn := True;
   FRevLastMs := NowMs;
@@ -661,8 +892,17 @@ begin
   FRevTimer.Enabled := True;
   CreateSettingsPanel;
   CreateCarPanel;
+  CreateAllPanel;
   CreateSlipPanel;
+  CreateDialogPanel;
   FitPanels;
+  // on-screen keyboard (typing a dial-in or a car value)
+  FKbTimer := TTimer.Create(Self);
+  FKbTimer.Enabled := False;
+  FKbTimer.Interval := 150;
+  FKbTimer.OnTimer := KbTimerTick;
+  OnVirtualKeyboardShown := FormVKShown;
+  OnVirtualKeyboardHidden := FormVKHidden;
   FRepeatTimer := TTimer.Create(Self);
   FRepeatTimer.Enabled := False;
   FRepeatTimer.OnTimer := RepeatTimerTick;
@@ -902,6 +1142,104 @@ begin
   except
     // settings are a convenience only
   end;
+end;
+
+procedure TfrmMain.LoadHistory;
+var
+  Lines: TStringList;
+  FileName: string;
+  I, First: Integer;
+  R: TRunResult;
+begin
+  FResults.Clear;
+  FileName := HistoryFile;
+  if (FileName = '') or not System.IOUtils.TFile.Exists(FileName) then
+    Exit;
+  try
+    Lines := TStringList.Create;
+    try
+      Lines.LoadFromFile(FileName, TEncoding.UTF8);
+      First := 0;
+      if (Lines.Count > 0) and Lines[0].StartsWith(HistoryHeader) then
+        First := 1;
+      // a very long history: keep the newest
+      if Lines.Count - First > MaxHistory then
+        First := Lines.Count - MaxHistory;
+      for I := First to Lines.Count - 1 do
+        if DecodeRun(Lines[I], R) then
+          FResults.Add(R);
+    finally
+      Lines.Free;
+    end;
+  except
+    // an unreadable file: start a new history
+  end;
+end;
+
+procedure TfrmMain.SaveHistory;
+var
+  Lines: TStringList;
+  FileName: string;
+  R: TRunResult;
+begin
+  FileName := HistoryFile;
+  if FileName = '' then
+    Exit;
+  try
+    if FResults.Count = 0 then
+    begin
+      if System.IOUtils.TFile.Exists(FileName) then
+        System.IOUtils.TFile.Delete(FileName);
+      Exit;
+    end;
+    Lines := TStringList.Create;
+    try
+      Lines.Add(HistoryHeader + #9 + '1');
+      for R in FResults do
+        Lines.Add(EncodeRun(R));
+      Lines.SaveToFile(FileName, TEncoding.UTF8);
+    finally
+      Lines.Free;
+    end;
+  except
+    // the history is a convenience only
+  end;
+end;
+
+procedure TfrmMain.RecordEarlyEnd(How: TEarlyEnd);
+var
+  R: TRunResult;
+begin
+  // A run that ended before the finish line still goes in the history:
+  // stopped, rolled too far (a red light) or stalled.
+  if FResultIdx >= 0 then
+  begin
+    // you had already left: the reaction time is in, no elapsed time
+    if FRaceDone then
+      Exit;
+    R := FResults[FResultIdx];
+    R.Finished := False;
+    R.Stopped := How = eeStopped;
+    R.Stalled := How = eeStalled;
+    FResults[FResultIdx] := R;
+  end
+  else
+  begin
+    R := Default(TRunResult);
+    R.When := Now;
+    R.Mode := FTreeMode;
+    R.RunMode := FRunMode;
+    R.RaceLength := FRaceLength;
+    R.Handicap := FHandicap;
+    R.Stopped := How = eeStopped;
+    R.TooFar := How = eeTooFar;
+    R.Stalled := How = eeStalled;
+    R.Foul := R.TooFar;
+    FResults.Add(R);
+    FResultIdx := FResults.Count - 1;
+  end;
+  SaveHistory;
+  UpdateStats;
 end;
 
 function TfrmMain.NowMs: Double;
@@ -1302,8 +1640,12 @@ begin
   // Android Back button closes the top panel instead of quitting the app
   if Key = vkHardwareBack then
   begin
-    if FSlipPanel.Visible then
+    if FDialogPanel.Visible then
+      DialogCancelClick(nil)
+    else if FSlipPanel.Visible then
       SlipDoneClick(nil)
+    else if FAllPanel.Visible then
+      AllDoneClick(nil)
     else if FCarPanel.Visible then
       CarDoneClick(nil)
     else if FSettingsPanel.Visible then
@@ -1368,12 +1710,8 @@ end;
 { ---- settings screen ---- }
 
 procedure TfrmMain.CreateSettingsPanel;
-const
-  RowH = 46;
 var
   Scroll: TVertScrollBox;
-  Box: TLayout;
-  Done: TTapButton;
   S: TSetting;
   T: TSettingTab;
   I: Integer;
@@ -1393,21 +1731,22 @@ begin
   Scroll.Parent := FSettingsPanel;
   Scroll.Align := TAlignLayout.Client;
 
-  Box := TLayout.Create(Self);
-  Box.Parent := Scroll;
-  Box.Align := TAlignLayout.Top;
-  Box.Margins.Left := 16;
-  Box.Margins.Right := 16;
-  Box.Margins.Top := 8;
-  FSettingsBox := Box;
+  FSettingsBox := TLayout.Create(Self);
+  FSettingsBox.Parent := Scroll;
+  FSettingsBox.Align := TAlignLayout.Top;
+  FSettingsBox.Margins.Left := 16;
+  FSettingsBox.Margins.Right := 16;
+  FSettingsBox.Margins.Top := 8;
+  FSettingsBox.Height := 600;
+  FSettingsBox.OnResize := SettingsBoxResize;
 
-  // tab bar
+  // Everything in the box is placed by LayoutSettings, top to bottom: the
+  // tab bar, the rows of the tab on show, a gap, then Done. (Aligned rows
+  // kept the place they last had, so after switching tabs Done could end up
+  // in the middle of the list.)
   FTabRow := TLayout.Create(Self);
-  FTabRow.Parent := Box;
-  FTabRow.Align := TAlignLayout.Top;
-  FTabRow.Position.Y := 0;
-  FTabRow.Height := RowH - 4;
-  FTabRow.Margins.Bottom := 12;
+  FTabRow.Parent := FSettingsBox;
+  FTabRow.Height := SetRowH - 4;
   FTabRow.OnResize := TabRowResize;
   for T := Low(TSettingTab) to High(TSettingTab) do
   begin
@@ -1418,26 +1757,20 @@ begin
 
   for S := Low(TSetting) to High(TSetting) do
   begin
-    FSettingButtons[S] := MakeButton(Box, '', clrBtnOption, SettingButtonClick);
-    FSettingButtons[S].Align := TAlignLayout.Top;
-    FSettingButtons[S].Position.Y := RowH * (Ord(S) + 1); // keeps the order
-    FSettingButtons[S].Height := RowH - 8;
-    FSettingButtons[S].Margins.Bottom := 8;
+    FSettingButtons[S] := MakeButton(FSettingsBox, '', clrBtnOption, SettingButtonClick);
+    FSettingButtons[S].Height := SetRowH - 8;
     FSettingButtons[S].Tag := Ord(S);
   end;
 
   // handicap dial-ins: "You [12.50]  Other [11.80]" (Race tab)
   FDialRow := TLayout.Create(Self);
-  FDialRow.Parent := Box;
-  FDialRow.Align := TAlignLayout.Top;
-  FDialRow.Position.Y := RowH * (Ord(High(TSetting)) + 2);
-  FDialRow.Height := RowH - 8;
-  FDialRow.Margins.Bottom := 8;
+  FDialRow.Parent := FSettingsBox;
+  FDialRow.Height := SetRowH - 8;
   for I := 0 to 1 do
   begin
     FDialLabels[I] := TLabel.Create(Self);
     FDialLabels[I].Parent := FDialRow;
-    FDialLabels[I].SetBounds(I * 150, 0, 64, RowH - 8);
+    FDialLabels[I].SetBounds(I * 150, 0, 64, SetRowH - 8);
     if I = 0 then
       FDialLabels[I].Text := 'You'
     else
@@ -1447,23 +1780,58 @@ begin
 
     FDialEdits[I] := TEdit.Create(Self);
     FDialEdits[I].Parent := FDialRow;
-    FDialEdits[I].SetBounds(I * 150 + 70, 4, 76, RowH - 16);
+    FDialEdits[I].SetBounds(I * 150 + 70, 4, 76, SetRowH - 16);
     FDialEdits[I].KeyboardType := TVirtualKeyboardType.DecimalNumberPad;
     FDialEdits[I].ReturnKeyType := TReturnKeyType.Done;
     FDialEdits[I].MaxLength := 6;
     FDialEdits[I].TextSettings.HorzAlign := TTextAlign.Center;
+    FDialEdits[I].OnEnter := EditEnter;
   end;
   FDialEdits[0].Text := FormatDial(FYourDial);
   FDialEdits[1].Text := FormatDial(FOtherDial);
 
-  Done := MakeButton(Box, 'Done', clrBtnSettings, SettingsDoneClick);
-  Done.Align := TAlignLayout.Top;
-  Done.Position.Y := RowH * (Ord(High(TSetting)) + 3);
-  Done.Height := RowH - 8;
-  Done.Margins.Top := 8;
+  FSettingsDone := MakeButton(FSettingsBox, 'Done', clrBtnSettings, SettingsDoneClick);
+  FSettingsDone.Height := SetRowH - 8;
 
   UpdateSettingsTexts;
   ShowSettingTab(tbTree);
+end;
+
+procedure TfrmMain.SettingsBoxResize(Sender: TObject);
+begin
+  LayoutSettings;
+end;
+
+procedure TfrmMain.LayoutSettings;
+var
+  S: TSetting;
+  W, Y: Single;
+begin
+  if (FSettingsDone = nil) or FSettingsLaying then
+    Exit;
+  FSettingsLaying := True; // setting the box height below fires OnResize
+  try
+    W := FSettingsBox.Width;
+    FTabRow.SetBounds(0, 0, W, SetRowH - 4);
+    Y := SetRowH + 8;
+    for S := Low(TSetting) to High(TSetting) do
+      if FSettingButtons[S].Visible then
+      begin
+        FSettingButtons[S].SetBounds(0, Y, W, SetRowH - 8);
+        Y := Y + SetRowH;
+      end;
+    if FDialRow.Visible then
+    begin
+      FDialRow.SetBounds(0, Y, W, SetRowH - 8);
+      Y := Y + SetRowH;
+    end;
+    // a clear gap, then Done at the bottom of the list
+    Y := Y + DoneGap;
+    FSettingsDone.SetBounds(0, Y, W, SetRowH - 8);
+    FSettingsBox.Height := Y + SetRowH + 8;
+  finally
+    FSettingsLaying := False;
+  end;
 end;
 
 procedure TfrmMain.TabRowResize(Sender: TObject);
@@ -1488,12 +1856,9 @@ begin
 end;
 
 procedure TfrmMain.ShowSettingTab(Tab: TSettingTab);
-const
-  RowH = 46;
 var
   S: TSetting;
   T: TSettingTab;
-  Rows: Integer;
 begin
   FSettingTab := Tab;
   for T := Low(TSettingTab) to High(TSettingTab) do
@@ -1501,19 +1866,10 @@ begin
       FTabButtons[T].Color := clrBtnSettings
     else
       FTabButtons[T].Color := clrBtnOption;
-  // hidden rows take no room: aligned controls skip invisible ones
-  Rows := 0;
   for S := Low(TSetting) to High(TSetting) do
-  begin
     FSettingButtons[S].Visible := SettingTabOf[S] = Tab;
-    if FSettingButtons[S].Visible then
-      Inc(Rows);
-  end;
   FDialRow.Visible := Tab = tbRace;
-  if FDialRow.Visible then
-    Inc(Rows);
-  // tab bar, the rows, Done
-  FSettingsBox.Height := RowH * (Rows + 2) + 24;
+  LayoutSettings;
 end;
 
 function TfrmMain.TreeSpeedText: string;
@@ -1631,6 +1987,7 @@ begin
         UpdateCarTexts;
         FCarPanel.Visible := True;
         FCarPanel.BringToFront;
+        CarHostResize(nil);
         Exit;
       end;
     stRunMode:
@@ -1689,7 +2046,7 @@ end;
 
 procedure TfrmMain.CreateCarPanel;
 const
-  RowH = 46;
+  RowH = SetRowH;
   Rows = 11;
 var
   Box: TLayout;
@@ -1697,6 +2054,7 @@ var
   Row: TLayout;
   Back: TRectangle;
   B: TTapButton;
+  E: TEdit;
   F: TCarField;
   C: TCarCycle;
   Y: Single;
@@ -1739,10 +2097,37 @@ var
     Back.Fill.Color := clrPanel;
     Back.Stroke.Kind := TBrushKind.None;
     Back.HitTest := False;
+    if AF <> cfPreset then
+    begin
+      // the number is in a box: tap it to type a value on the number pad,
+      // or use - / +
+      E := TEdit.Create(Self);
+      E.Parent := Back;
+      E.Align := TAlignLayout.Right;
+      E.Width := 76;
+      E.Margins.Rect := RectF(0, 5, 5, 5);
+      if AF = cfFinal then
+        E.KeyboardType := TVirtualKeyboardType.DecimalNumberPad
+      else
+        E.KeyboardType := TVirtualKeyboardType.NumberPad;
+      E.ReturnKeyType := TReturnKeyType.Done;
+      E.MaxLength := 6;
+      E.TextSettings.HorzAlign := TTextAlign.Center;
+      E.Tag := Ord(AF);
+      E.OnChange := CarEditChange;
+      E.OnEnter := EditEnter;
+      FCarEdits[AF] := E;
+    end;
     FCarValues[AF] := TLabel.Create(Self);
     FCarValues[AF].Parent := Back;
     FCarValues[AF].Align := TAlignLayout.Client;
-    StyleLabel(FCarValues[AF], 15, clrText, True, TTextAlign.Center);
+    if AF = cfPreset then
+      StyleLabel(FCarValues[AF], 15, clrText, True, TTextAlign.Center)
+    else
+    begin
+      FCarValues[AF].Margins.Left := 8;
+      StyleLabel(FCarValues[AF], 14, clrText, True, TTextAlign.Leading);
+    end;
     FCarValues[AF].WordWrap := True;
   end;
 
@@ -1756,11 +2141,21 @@ begin
   FCarPanel.HitTest := True; // swallow taps behind the panel
   FCarPanel.Visible := False;
 
+  // The rows scroll, so a box being typed in can be moved up clear of the
+  // on-screen keyboard. CarHostResize keeps the rows centred.
+  FCarHost := TLayout.Create(Self);
+  FCarHost.Parent := FCarPanel;
+  FCarHost.Align := TAlignLayout.Client;
+  FCarHost.OnResize := CarHostResize;
+  FCarScroll := TVertScrollBox.Create(Self);
+  FCarScroll.Parent := FCarHost;
+  FCarScroll.Align := TAlignLayout.Client;
+
   Box := TLayout.Create(Self);
-  Box.Parent := FCarPanel;
-  Box.Align := TAlignLayout.Center;
-  Box.Width := 320;
-  Box.Height := RowH * Rows + 16;
+  Box.Parent := FCarScroll;
+  Box.Align := TAlignLayout.Top;
+  Box.Height := RowH * Rows + DoneGap + 16;
+  FCarBox := Box;
   Y := 0;
 
   Title := TLabel.Create(Self);
@@ -1778,15 +2173,13 @@ begin
 
   // drive, engine and tyres: tap to change
   Row := NewRow(RowH);
+  Row.OnResize := CarCycleRowResize;
   for C := Low(TCarCycle) to High(TCarCycle) do
   begin
     FCarCycles[C] := MakeButton(Row, '', clrBtnOption, CarCycleClick);
-    FCarCycles[C].Align := TAlignLayout.Left;
-    FCarCycles[C].Width := (Box.Width - 12) / 3;
     FCarCycles[C].Tag := Ord(C);
-    if C <> Low(TCarCycle) then
-      FCarCycles[C].Margins.Left := 6;
   end;
+  CarCycleRowResize(Row);
 
   for F := cfGears to High(TCarField) do
     Stepper(F);
@@ -1798,30 +2191,75 @@ begin
   StyleLabel(FCarEstimate, 13, clrSubtle, False, TTextAlign.Center);
   FCarEstimate.WordWrap := True;
 
+  // a gap, then Done at the bottom
+  Y := Y + DoneGap;
   Row := NewRow(RowH);
   B := MakeButton(Row, 'Done', clrBtnSettings, CarDoneClick);
   B.Align := TAlignLayout.Client;
+end;
+
+procedure TfrmMain.CarHostResize(Sender: TObject);
+var
+  Side, Top: Single;
+begin
+  if FCarBox = nil then
+    Exit;
+  // at most 320 wide, centred; up and down centred while there is room
+  Side := Max(8.0, (FCarHost.Width - 320) / 2);
+  Top := Max(8.0, (FCarHost.Height - FCarBox.Height) / 2);
+  if (Abs(FCarBox.Margins.Left - Side) > 0.5) or
+    (Abs(FCarBox.Margins.Top - Top) > 0.5) then
+    FCarBox.Margins.Rect := RectF(Side, Top, Side, 8);
+end;
+
+procedure TfrmMain.CarCycleRowResize(Sender: TObject);
+const
+  Gap = 6;
+var
+  Row: TLayout;
+  W: Single;
+  C: TCarCycle;
+begin
+  if FCarCycles[High(TCarCycle)] = nil then
+    Exit;
+  Row := TLayout(Sender);
+  W := (Row.Width - 2 * Gap) / 3;
+  for C := Low(TCarCycle) to High(TCarCycle) do
+    FCarCycles[C].SetBounds(Ord(C) * (W + Gap), 0, W, Row.Height);
 end;
 
 procedure TfrmMain.UpdateCarTexts;
 var
   ET, Trap: Double;
   Gearbox: string;
+  F: TCarField;
 begin
-  FCarValues[cfPreset].Text := CarTitle;
-  FCarValues[cfPower].Text := 'Power ' + PowerText(FCar.PowerKW);
-  FCarValues[cfWeight].Text := 'Weight ' + WeightText(FCar.WeightKg);
-  if FCar.Gears = 1 then
-    FCarValues[cfGears].Text := '1 gear'
-  else
-    FCarValues[cfGears].Text := Format('%d gears', [FCar.Gears]);
-  FCarValues[cfFinal].Text := Format('Final drive %.2f', [FCar.FinalDrive],
-    TFormatSettings.Invariant);
-  FCarValues[cfShift].Text := Format('Shift at %d rpm', [Round(FCar.ShiftRpm)]);
-  if EffTrans = trManual then
-    FCarValues[cfLaunch].Text := Format('Launch at %d rpm', [Round(FCar.LaunchRpm)])
-  else
-    FCarValues[cfLaunch].Text := Format('Stall speed %d rpm', [Round(FCar.StallRpm)]);
+  FCarUpdating := True; // filling in the boxes is not the user typing
+  try
+    FCarValues[cfPreset].Text := CarTitle;
+    if FImperial then
+    begin
+      FCarValues[cfPower].Text := 'Power (hp)';
+      FCarValues[cfWeight].Text := 'Weight (lb)';
+    end
+    else
+    begin
+      FCarValues[cfPower].Text := 'Power (kW)';
+      FCarValues[cfWeight].Text := 'Weight (kg)';
+    end;
+    FCarValues[cfGears].Text := 'Gears';
+    FCarValues[cfFinal].Text := 'Final drive';
+    FCarValues[cfShift].Text := 'Shift at (rpm)';
+    if EffTrans = trManual then
+      FCarValues[cfLaunch].Text := 'Launch at (rpm)'
+    else
+      FCarValues[cfLaunch].Text := 'Stall speed (rpm)';
+    for F := Low(TCarField) to High(TCarField) do
+      if FCarEdits[F] <> nil then
+        FCarEdits[F].Text := CarFieldText(F);
+  finally
+    FCarUpdating := False;
+  end;
 
   FCarCycles[ccDrive].Text := DriveNames[FCar.Drive];
   if FCar.Turbo then
@@ -1839,6 +2277,156 @@ begin
       sLineBreak + Format('(%s, %s gearbox)', [LowerCase(SurfaceNames[FSurface]), Gearbox])
   else
     FCarEstimate.Text := 'Too slow to reach the finish line';
+end;
+
+function TfrmMain.CarFieldText(F: TCarField): string;
+begin
+  // the number shown in a field's box, in the units shown
+  case F of
+    cfPower:
+      if FImperial then
+        Result := IntToStr(Round(FCar.PowerKW * KwToHp))
+      else
+        Result := IntToStr(Round(FCar.PowerKW));
+    cfWeight:
+      if FImperial then
+        Result := IntToStr(Round(FCar.WeightKg * KgToLb))
+      else
+        Result := IntToStr(Round(FCar.WeightKg));
+    cfGears:
+      Result := IntToStr(FCar.Gears);
+    cfFinal:
+      Result := Format('%.2f', [FCar.FinalDrive], TFormatSettings.Invariant);
+    cfShift:
+      Result := IntToStr(Round(FCar.ShiftRpm));
+    cfLaunch:
+      if EffTrans = trManual then
+        Result := IntToStr(Round(FCar.LaunchRpm))
+      else
+        Result := IntToStr(Round(FCar.StallRpm));
+  else
+    Result := '';
+  end;
+end;
+
+function TfrmMain.ApplyCarText(F: TCarField; const S: string): Boolean;
+var
+  V: Double;
+begin
+  // accepts 3.9, 3.90 or 3,90; out of range values are pulled into range
+  Result := TryStrToFloat(StringReplace(Trim(S), ',', '.', [rfReplaceAll]), V,
+    TFormatSettings.Invariant);
+  if not Result then
+    Exit;
+  case F of
+    cfPower:
+      begin
+        if FImperial then
+          V := V / KwToHp;
+        FCar.PowerKW := EnsureRange(V, 20.0, 5000.0);
+      end;
+    cfWeight:
+      begin
+        if FImperial then
+          V := V / KgToLb;
+        FCar.WeightKg := EnsureRange(V, 100.0, 4000.0);
+      end;
+    cfGears:
+      FCar.Gears := Round(EnsureRange(V, 1.0, MaxGears * 1.0));
+    cfFinal:
+      FCar.FinalDrive := EnsureRange(V, 1.5, 8.0);
+    cfShift:
+      FCar.ShiftRpm := EnsureRange(V, 1500.0, FCar.RevLimit);
+    cfLaunch:
+      if EffTrans = trManual then
+        FCar.LaunchRpm := EnsureRange(V, 1000.0, FCar.RevLimit - 100)
+      else
+        FCar.StallRpm := EnsureRange(V, 1000.0, FCar.RevLimit - 500);
+  else
+    Result := False;
+  end;
+end;
+
+procedure TfrmMain.ReadCarEdits;
+var
+  F: TCarField;
+begin
+  // take whatever was typed in any of the boxes
+  for F := Low(TCarField) to High(TCarField) do
+    if (FCarEdits[F] <> nil) and (FCarEdits[F].Text <> CarFieldText(F)) then
+      ApplyCarText(F, FCarEdits[F].Text);
+  SaveSettings;
+  UpdateCarTexts; // shows the values as taken (and puts back a bad one)
+end;
+
+procedure TfrmMain.CarEditChange(Sender: TObject);
+begin
+  // Enter / Done on the keypad, or the box losing focus
+  if FCarUpdating then
+    Exit;
+  ReadCarEdits;
+end;
+
+procedure TfrmMain.EditEnter(Sender: TObject);
+begin
+  // a box got focus: once the keyboard is up, make sure the box is in view
+  FKbTimer.Enabled := False;
+  FKbTimer.Enabled := True;
+end;
+
+procedure TfrmMain.FormVKShown(Sender: TObject; KeyboardVisible: Boolean;
+  const Bounds: TRect);
+var
+  H: Single;
+  Svc: IFMXScreenService;
+begin
+  H := Bounds.Height;
+  // Some platforms report the keyboard in pixels rather than form units.
+  // A keyboard is never most of the screen high, so that gives it away.
+  if (H > ClientHeight * 0.75) and TPlatformServices.Current.SupportsPlatformService(
+    IFMXScreenService, Svc) and (Svc.GetScreenScale > 1) then
+    H := H / Svc.GetScreenScale;
+  FKeyboardH := H;
+  FitPanels;
+  FKbTimer.Enabled := False;
+  FKbTimer.Enabled := True;
+end;
+
+procedure TfrmMain.FormVKHidden(Sender: TObject; KeyboardVisible: Boolean;
+  const Bounds: TRect);
+begin
+  FKeyboardH := 0;
+  FitPanels;
+end;
+
+procedure TfrmMain.KbTimerTick(Sender: TObject);
+begin
+  FKbTimer.Enabled := False;
+  ScrollFocusedIntoView;
+end;
+
+procedure TfrmMain.ScrollFocusedIntoView;
+var
+  C: TControl;
+  P: TFmxObject;
+  SB: TCustomScrollBox;
+  R: TRectF;
+  Over: Single;
+begin
+  if (FKeyboardH <= 0) or (Focused = nil) or not (Focused.GetObject is TControl) then
+    Exit;
+  C := TControl(Focused.GetObject);
+  P := C.Parent;
+  while (P <> nil) and not (P is TCustomScrollBox) do
+    P := P.Parent;
+  if P = nil then
+    Exit;
+  SB := TCustomScrollBox(P);
+  // how far the box reaches down behind the keyboard (form coordinates)
+  R := C.AbsoluteRect;
+  Over := R.Bottom - (ClientHeight - FKeyboardH - 12);
+  if Over > 0 then
+    SB.ViewportPosition := PointF(SB.ViewportPosition.X, SB.ViewportPosition.Y + Over);
 end;
 
 procedure TfrmMain.ChangeCarField(F: TCarField; Dir: Integer);
@@ -1944,6 +2532,9 @@ end;
 procedure TfrmMain.CarDoneClick(Sender: TObject);
 begin
   FRepeatTimer.Enabled := False;
+  // a box may still be being typed in
+  Focused := nil;
+  ReadCarEdits;
   FCarPanel.Visible := False;
   UpdateSettingsTexts;
 end;
@@ -1951,6 +2542,9 @@ end;
 { ---- time slip ---- }
 
 procedure TfrmMain.CreateSlipPanel;
+var
+  BtnRow: TLayout;
+  OK: TTapButton;
 begin
   FSlipPanel := TRectangle.Create(Self);
   FSlipPanel.Parent := Self;
@@ -1971,44 +2565,55 @@ begin
   FSlipBox.Fill.Color := clrPanel;
   FSlipBox.Stroke.Color := clrSubtle;
   FSlipBox.Padding.Rect := RectF(12, 8, 12, 12);
+
+  // the slip's lines (rebuilt for each slip), then Save and OK
+  FSlipRows := TLayout.Create(Self);
+  FSlipRows.Parent := FSlipBox;
+  FSlipRows.Align := TAlignLayout.Top;
+  FSlipRows.Position.Y := 0;
+  FSlipRows.Height := 200;
+
+  BtnRow := TLayout.Create(Self);
+  BtnRow.Parent := FSlipBox;
+  BtnRow.Align := TAlignLayout.Top;
+  BtnRow.Position.Y := 1000; // below the lines
+  BtnRow.Height := 44;
+  BtnRow.Margins.Top := 8;
+  BtnRow.OnResize := SlipBtnRowResize;
+  FSlipSave := MakeButton(BtnRow, 'Save', clrBtnStart, SlipSaveClick);
+  OK := MakeButton(BtnRow, 'OK', clrBtnSettings, SlipDoneClick);
+  OK.Tag := 1;
 end;
 
-procedure TfrmMain.ShowSlip(const R: TRunResult; const Verdict: string;
-  VerdictColor: TAlphaColor);
+procedure TfrmMain.SlipBtnRowResize(Sender: TObject);
 const
-  RowH = 24;
+  Gap = 8;
 var
-  Y: Single;
+  Row: TLayout;
+  I: Integer;
+  W: Single;
+begin
+  Row := TLayout(Sender);
+  W := (Row.Width - Gap) / 2;
+  // Save on the left, OK on the right
+  for I := 0 to Row.ChildrenCount - 1 do
+    if Row.Children[I] is TTapButton then
+      TTapButton(Row.Children[I]).SetBounds(TTapButton(Row.Children[I]).Tag * (W + Gap),
+        0, W, Row.Height);
+end;
+
+function TfrmMain.BuildSlip(const R: TRunResult; const Verdict: string;
+  VerdictColor: TAlphaColor): string;
+var
   S, Last: TSplit;
   Opp: Integer;
-  OK: TTapButton;
-  L: TLabel;
+  Acc: string;
 
-  function AddLabel(AParent: TFmxObject; const Text: string; AAlign: TAlignLayout;
-    W: Single; Color: TAlphaColor; Bold: Boolean; HAlign: TTextAlign): TLabel;
+  procedure Add(const Kind, A, B, C: string);
   begin
-    Result := TLabel.Create(Self);
-    Result.Parent := AParent;
-    Result.Align := AAlign;
-    if W > 0 then
-      Result.Width := W;
-    Result.Text := Text;
-    StyleLabel(Result, 14, Color, Bold, HAlign);
-  end;
-
-  procedure AddRow(const Caption, You, Other: string; Bold: Boolean);
-  var
-    Row: TLayout;
-  begin
-    Row := TLayout.Create(Self);
-    Row.Parent := FSlipBox;
-    Row.Align := TAlignLayout.Top;
-    Row.Position.Y := Y;
-    Row.Height := RowH;
-    Y := Y + RowH;
-    AddLabel(Row, Caption, TAlignLayout.Left, 96, clrSubtle, Bold, TTextAlign.Leading);
-    AddLabel(Row, Other, TAlignLayout.Right, 92, clrOpponent, Bold, TTextAlign.Trailing);
-    AddLabel(Row, You, TAlignLayout.Client, 0, clrYou, Bold, TTextAlign.Trailing);
+    if Acc <> '' then
+      Acc := Acc + '|';
+    Acc := Acc + Kind + '^' + SlipCell(A) + '^' + SlipCell(B) + '^' + SlipCell(C);
   end;
 
   function SplitText(Lane: Integer; Sp: TSplit): string;
@@ -2028,43 +2633,164 @@ var
   end;
 
 begin
+  // The slip is kept as text so it can be saved with the run and shown
+  // again later. Each line: kind ^ caption ^ you ^ other lane, where kind is
+  // D (date), H (bold heading), R (row), B (bold row) or V (verdict, with
+  // its colour in place of "you").
+  Acc := '';
   Opp := OppLane;
-  FSlipBox.DeleteChildren;
-  Y := 0;
-
-  L := AddLabel(FSlipBox, 'TIME SLIP', TAlignLayout.Top, 0, clrText, True,
-    TTextAlign.Center);
-  L.Height := 34;
-  Y := 34;
-  AddRow(SurfaceNames[FSurface], 'YOU', 'OTHER', True);
+  Add('D', FormatDateTime('ddd d mmm yyyy  hh:nn', R.When),
+    RaceLengthNames[R.RaceLength], '');
+  Add('H', SurfaceNames[FSurface], 'YOU', 'OTHER');
   if R.Handicap then
-    AddRow('Dial-in', FormatDial(FYourDial), FormatDial(FOtherDial), False);
-  AddRow('Reaction', FormatSecs(R.ReactionMs), FormatSecs(R.OppReactionMs), False);
-  Last := RaceSplit[FRaceLength];
+    Add('R', 'Dial-in', FormatDial(FYourDial), FormatDial(FOtherDial));
+  Add('R', 'Reaction', FormatSecs(R.ReactionMs), FormatSecs(R.OppReactionMs));
+  Last := RaceSplit[R.RaceLength];
   for S := Low(TSplit) to Last do
   begin
-    AddRow(SplitNames[S], SplitText(FUserLane, S), SplitText(Opp, S), S = Last);
+    if S = Last then
+      Add('B', SplitNames[S], SplitText(FUserLane, S), SplitText(Opp, S))
+    else
+      Add('R', SplitNames[S], SplitText(FUserLane, S), SplitText(Opp, S));
     if (S = spEighth) or (S = Last) then
-      AddRow('  speed', SplitSpeed(FUserLane, S), SplitSpeed(Opp, S), False);
+      Add('R', '  speed', SplitSpeed(FUserLane, S), SplitSpeed(Opp, S));
+  end;
+  Add('V', Verdict, IntToHex(Int64(VerdictColor), 8), '');
+  Result := Acc;
+end;
+
+procedure TfrmMain.ShowSlip(Index: Integer);
+const
+  RowH = 24;
+var
+  R: TRunResult;
+  Lines, Cells: TArray<string>;
+  I: Integer;
+  Y: Single;
+  L: TLabel;
+  Row: TLayout;
+
+  function AddLabel(AParent: TFmxObject; const Text: string; AAlign: TAlignLayout;
+    W: Single; Color: TAlphaColor; Bold: Boolean; HAlign: TTextAlign): TLabel;
+  begin
+    Result := TLabel.Create(Self);
+    Result.Parent := AParent;
+    Result.Align := AAlign;
+    if W > 0 then
+      Result.Width := W;
+    Result.Text := Text;
+    StyleLabel(Result, 14, Color, Bold, HAlign);
   end;
 
-  L := AddLabel(FSlipBox, Verdict, TAlignLayout.Top, 0, VerdictColor, True,
+  function NewRow: TLayout;
+  begin
+    Result := TLayout.Create(Self);
+    Result.Parent := FSlipRows;
+    Result.Align := TAlignLayout.Top;
+    Result.Position.Y := Y;
+    Result.Height := RowH;
+    Y := Y + RowH;
+  end;
+
+  procedure AddRow(const Caption, You, Other: string; Bold: Boolean);
+  var
+    Row: TLayout;
+  begin
+    Row := NewRow;
+    AddLabel(Row, Caption, TAlignLayout.Left, 96, clrSubtle, Bold, TTextAlign.Leading);
+    AddLabel(Row, Other, TAlignLayout.Right, 92, clrOpponent, Bold, TTextAlign.Trailing);
+    AddLabel(Row, You, TAlignLayout.Client, 0, clrYou, Bold, TTextAlign.Trailing);
+  end;
+
+begin
+  if (Index < 0) or (Index >= FResults.Count) then
+    Exit;
+  R := FResults[Index];
+  if R.Slip = '' then
+    Exit;
+  FSlipIdx := Index;
+  FSlipRows.DeleteChildren;
+  Y := 0;
+
+  L := AddLabel(FSlipRows, 'TIME SLIP', TAlignLayout.Top, 0, clrText, True,
     TTextAlign.Center);
   L.Position.Y := Y;
-  L.Height := 44;
-  L.TextSettings.Font.Size := 18;
-  L.WordWrap := True;
-  Y := Y + 44;
+  L.Height := 34;
+  Y := Y + 34;
 
-  OK := MakeButton(FSlipBox, 'OK', clrBtnSettings, SlipDoneClick);
-  OK.Align := TAlignLayout.Top;
-  OK.Position.Y := Y;
-  OK.Height := 44;
-  Y := Y + 44;
+  Lines := R.Slip.Split(['|']);
+  for I := 0 to High(Lines) do
+  begin
+    Cells := Lines[I].Split(['^']);
+    if Length(Cells) < 2 then
+      Continue;
+    SetLength(Cells, 4); // missing cells are empty
+    if Cells[0] = 'D' then
+    begin
+      // date and time on the left, race length on the right
+      Row := NewRow;
+      AddLabel(Row, Cells[2], TAlignLayout.Right, 80, clrSubtle, False, TTextAlign.Trailing);
+      AddLabel(Row, Cells[1], TAlignLayout.Client, 0, clrSubtle, False, TTextAlign.Leading);
+    end
+    else if Cells[0] = 'H' then
+      AddRow(Cells[1], Cells[2], Cells[3], True)
+    else if Cells[0] = 'B' then
+      AddRow(Cells[1], Cells[2], Cells[3], True)
+    else if Cells[0] = 'R' then
+      AddRow(Cells[1], Cells[2], Cells[3], False)
+    else if Cells[0] = 'V' then
+    begin
+      L := AddLabel(FSlipRows, Cells[1], TAlignLayout.Top, 0,
+        TAlphaColor(StrToInt64Def('$' + Cells[2], Int64(clrText))), True,
+        TTextAlign.Center);
+      L.Position.Y := Y;
+      L.Height := 44;
+      L.TextSettings.Font.Size := 18;
+      L.WordWrap := True;
+      Y := Y + 44;
+    end;
+  end;
+  FSlipRows.Height := Y;
 
-  FSlipBox.Height := Y + FSlipBox.Padding.Top + FSlipBox.Padding.Bottom;
+  UpdateSlipSave;
+  FSlipBox.Height := Y + 8 + 44 + FSlipBox.Padding.Top + FSlipBox.Padding.Bottom;
   FSlipPanel.Visible := True;
   FSlipPanel.BringToFront;
+end;
+
+procedure TfrmMain.UpdateSlipSave;
+var
+  Kept: Boolean;
+begin
+  Kept := (FSlipIdx >= 0) and (FSlipIdx < FResults.Count)
+    and FResults[FSlipIdx].SlipKept;
+  if Kept then
+  begin
+    FSlipSave.Text := 'Saved';
+    FSlipSave.Color := clrBtnOption;
+  end
+  else
+  begin
+    FSlipSave.Text := 'Save';
+    FSlipSave.Color := clrBtnStart;
+  end;
+end;
+
+procedure TfrmMain.SlipSaveClick(Sender: TObject);
+var
+  R: TRunResult;
+begin
+  // keep this slip with the run in the history file
+  if (FSlipIdx < 0) or (FSlipIdx >= FResults.Count) then
+    Exit;
+  R := FResults[FSlipIdx];
+  if R.SlipKept or (R.Slip = '') then
+    Exit;
+  R.SlipKept := True;
+  FResults[FSlipIdx] := R;
+  SaveHistory;
+  UpdateSlipSave;
+  UpdateStats; // the history lists mark runs with a saved slip
 end;
 
 procedure TfrmMain.SlipDoneClick(Sender: TObject);
@@ -2072,9 +2798,486 @@ begin
   FSlipPanel.Visible := False;
 end;
 
-procedure TfrmMain.btnSettingsClick(Sender: TObject);
+{ ---- history ---- }
+
+procedure TfrmMain.CreateHistoryBox;
+begin
+  // The box on the right of the tree: the latest runs, newest at the top,
+  // each with its reaction time and elapsed time; tap one for its time slip.
+  // ALL at the bottom lists every run.
+  rectHistory.Width := 104;
+  lblHistory.Visible := False; // replaced by the rows below
+
+  FAllButton := MakeButton(rectHistory, 'ALL', clrBtnSettings, AllButtonClick);
+  FAllButton.Align := TAlignLayout.Bottom;
+  FAllButton.Height := 34;
+  FAllButton.Margins.Rect := RectF(6, 4, 6, 6);
+  FAllButton.Text := 'ALL';
+
+  FHistoryList := TLayout.Create(Self);
+  FHistoryList.Parent := rectHistory;
+  FHistoryList.Align := TAlignLayout.Client;
+  FHistoryList.Margins.Rect := RectF(4, 2, 4, 2);
+  FHistoryList.ClipChildren := True;
+  FHistoryList.OnResize := HistoryListResize;
+end;
+
+procedure TfrmMain.HistoryListResize(Sender: TObject);
+const
+  HRowH = 40;
+begin
+  // rebuild only when a different number of runs fits
+  if Max(1, Trunc(FHistoryList.Height / HRowH)) <> FHistoryFit then
+    RefreshHistoryBox;
+end;
+
+procedure TfrmMain.RefreshHistoryBox;
+const
+  HRowH = 40;
+var
+  I, Shown: Integer;
+  Y: Single;
+begin
+  if FHistoryList = nil then
+    Exit;
+  FHistoryFit := Max(1, Trunc(FHistoryList.Height / HRowH));
+  FHistoryList.BeginUpdate;
+  try
+    FHistoryList.DeleteChildren;
+    Y := 0;
+    Shown := 0;
+    I := FResults.Count - 1;
+    while (I >= 0) and (Shown < FHistoryFit) do
+    begin
+      MakeRunRow(FHistoryList, I, Y, HRowH - 4, False);
+      Y := Y + HRowH;
+      Inc(Shown);
+      Dec(I);
+    end;
+  finally
+    FHistoryList.EndUpdate;
+  end;
+end;
+
+function TfrmMain.RTText(const R: TRunResult): string;
+begin
+  if R.Launched then
+    Result := FormatSecs(R.ReactionMs)
+  else if R.TooFar then
+    Result := 'RED'
+  else if R.Stalled then
+    Result := 'STALL'
+  else
+    Result := '-.---';
+end;
+
+function TfrmMain.ETText(Index: Integer): string;
+var
+  R: TRunResult;
+begin
+  R := FResults[Index];
+  if R.Finished then
+    Result := FormatET(R.ET)
+  else if R.TooFar then
+    Result := 'TOO FAR'
+  else if R.Stalled then
+    Result := '-'
+  else if R.Stopped then
+    Result := 'STOP'
+  else if R.RunMode = rmReaction then
+    Result := '-'           // a reaction time run has no elapsed time
+  else if (Index = FResultIdx) and FRunning then
+    Result := '-.--'        // still on its way down the track
+  else
+    Result := 'DNF';
+end;
+
+function TfrmMain.OutcomeText(Index: Integer): string;
+var
+  R: TRunResult;
+begin
+  R := FResults[Index];
+  if R.TooFar then
+    Result := 'RED LIGHT (too far)'
+  else if R.Stalled then
+    Result := 'STALLED'
+  else if R.Foul then
+    Result := 'RED LIGHT'
+  else if R.Stopped then
+    Result := 'STOPPED'
+  else if R.RunMode = rmReaction then
+    Result := ''
+  else
+    case R.Outcome of
+      ocWin: Result := 'WIN';
+      ocLoss:
+        if R.BrokeOut then
+          Result := 'BROKE OUT'
+        else
+          Result := 'LOSS';
+      ocTie: Result := 'DEAD HEAT';
+    else
+      if (Index = FResultIdx) and FRunning then
+        Result := ''
+      else
+        Result := 'DNF';
+    end;
+end;
+
+procedure TfrmMain.MakeRunRow(AParent: TFmxObject; Index: Integer; Y, H: Single;
+  Full: Boolean);
+var
+  R: TRunResult;
+  Row, Badge: TRectangle;
+  Inner: TLayout;
+  L1, L2: TLabel;
+  BL: TLabel;
+  Dot: TCircle;
+  RTColor: TAlphaColor;
+  S: string;
+begin
+  R := FResults[Index];
+  Row := TRectangle.Create(Self);
+  Row.Parent := AParent;
+  Row.Align := TAlignLayout.Top;
+  Row.Position.Y := Y; // keeps the order, newest first
+  Row.Height := H;
+  Row.Margins.Bottom := 4;
+  Row.XRadius := 8;
+  Row.YRadius := 8;
+  Row.Fill.Kind := TBrushKind.Solid;
+  if Full then
+    Row.Fill.Color := clrPanel
+  else
+    Row.Fill.Color := clrHousing;
+  Row.Stroke.Kind := TBrushKind.None;
+  Row.HitTest := True;
+  Row.Tag := Index;
+  Row.OnClick := RunRowClick;
+
+  if R.Foul then
+    RTColor := clrRed
+  else if R.Launched then
+    RTColor := clrGreen
+  else
+    RTColor := clrSubtle;
+
+  // saved time slip: a SLIP badge (ALL list) or an amber dot (main screen)
+  if R.SlipKept then
+  begin
+    if Full then
+    begin
+      Badge := TRectangle.Create(Self);
+      Badge.Parent := Row;
+      Badge.Align := TAlignLayout.Right;
+      Badge.Width := 48;
+      Badge.Margins.Rect := RectF(4, 14, 8, 14);
+      Badge.XRadius := 6;
+      Badge.YRadius := 6;
+      Badge.Fill.Color := clrAmber;
+      Badge.Stroke.Kind := TBrushKind.None;
+      Badge.HitTest := False;
+      BL := TLabel.Create(Self);
+      BL.Parent := Badge;
+      BL.Align := TAlignLayout.Client;
+      BL.Text := 'SLIP';
+      StyleLabel(BL, 12, clrBackground, True, TTextAlign.Center);
+    end
+    else
+    begin
+      Dot := TCircle.Create(Self);
+      Dot.Parent := Row;
+      Dot.Align := TAlignLayout.Right;
+      Dot.Width := 8;
+      Dot.Margins.Rect := RectF(0, (H - 8) / 2, 5, (H - 8) / 2);
+      Dot.Fill.Color := clrAmber;
+      Dot.Stroke.Kind := TBrushKind.None;
+      Dot.HitTest := False;
+    end;
+  end;
+
+  Inner := TLayout.Create(Self);
+  Inner.Parent := Row;
+  Inner.Align := TAlignLayout.Client;
+  Inner.Margins.Rect := RectF(6, 2, 2, 2);
+  Inner.HitTest := False;
+
+  L1 := TLabel.Create(Self);
+  L1.Parent := Inner;
+  L1.Align := TAlignLayout.Top;
+  L2 := TLabel.Create(Self);
+  L2.Parent := Inner;
+  L2.Align := TAlignLayout.Client;
+  if Full then
+  begin
+    // #12  Wed 9 Dec 26  14:32   WIN
+    // RT 0.123   ET 12.345   1/4 mile
+    L1.Height := (H - 4) / 2;
+    S := Format('#%d  %s', [Index + 1, FormatDateTime('ddd d mmm yy  hh:nn', R.When)]);
+    if OutcomeText(Index) <> '' then
+      S := S + '   ' + OutcomeText(Index);
+    L1.Text := S;
+    StyleLabel(L1, 13, clrSubtle, True, TTextAlign.Leading);
+    S := 'RT ' + RTText(R) + '    ET ' + ETText(Index);
+    if R.RunMode = rmElapsed then
+      S := S + '    ' + RaceLengthNames[R.RaceLength]
+    else
+      S := S + '    reaction time run';
+    L2.Text := S;
+    StyleLabel(L2, 14, clrText, True, TTextAlign.Leading);
+  end
+  else
+  begin
+    // two short lines: RT 0.123 / ET 12.345
+    L1.Height := (H - 4) / 2;
+    L1.Text := 'RT ' + RTText(R);
+    StyleLabel(L1, 12, RTColor, True, TTextAlign.Leading);
+    L2.Text := 'ET ' + ETText(Index);
+    StyleLabel(L2, 12, clrText, False, TTextAlign.Leading);
+  end;
+  L1.TextSettings.WordWrap := False;
+  L2.TextSettings.WordWrap := False;
+  L1.TextSettings.VertAlign := TTextAlign.Center;
+  L2.TextSettings.VertAlign := TTextAlign.Center;
+end;
+
+procedure TfrmMain.RunRowClick(Sender: TObject);
+begin
+  OpenRun(TComponent(Sender).Tag);
+end;
+
+procedure TfrmMain.OpenRun(Index: Integer);
+var
+  R: TRunResult;
+  Head, Why: string;
+begin
+  if FRunning or (Index < 0) or (Index >= FResults.Count) then
+    Exit;
+  R := FResults[Index];
+  // a slip from this session (save it from there) or one saved earlier
+  if R.Slip <> '' then
+  begin
+    ShowSlip(Index);
+    Exit;
+  end;
+  Head := FormatDateTime('ddd d mmm yyyy  hh:nn', R.When) + sLineBreak +
+    'RT ' + RTText(R) + '    ET ' + ETText(Index);
+  if R.RunMode = rmReaction then
+    Why := 'Reaction time run: no race, so no time slip.'
+  else if not R.Finished then
+    Why := 'The run did not finish, so there is no time slip.'
+  else
+    Why := 'Time slip not kept. Press Save on the time slip after a run to keep it.';
+  ShowDialog(Format('Run #%d', [Index + 1]), Head + sLineBreak + sLineBreak + Why,
+    'OK', '', clrBtnSettings, nil);
+end;
+
+procedure TfrmMain.CreateAllPanel;
+var
+  Done: TTapButton;
+begin
+  FAllPanel := TRectangle.Create(Self);
+  FAllPanel.Parent := Self;
+  FAllPanel.Align := TAlignLayout.Contents;
+  FAllPanel.Fill.Kind := TBrushKind.Solid;
+  FAllPanel.Fill.Color := clrBackground;
+  FAllPanel.Stroke.Kind := TBrushKind.None;
+  FAllPanel.HitTest := True; // swallow taps behind the panel
+  FAllPanel.Visible := False;
+
+  FAllTitle := TLabel.Create(Self);
+  FAllTitle.Parent := FAllPanel;
+  FAllTitle.Align := TAlignLayout.Top;
+  FAllTitle.Height := 44;
+  FAllTitle.Margins.Rect := RectF(16, 8, 16, 4);
+  FAllTitle.Text := 'All runs';
+  StyleLabel(FAllTitle, 22, clrText, True, TTextAlign.Center);
+
+  // Done at the bottom, a gap above it
+  Done := MakeButton(FAllPanel, 'Done', clrBtnSettings, AllDoneClick);
+  Done.Align := TAlignLayout.Bottom;
+  Done.Height := SetRowH - 8;
+  Done.Margins.Rect := RectF(16, DoneGap, 16, 12);
+
+  // every run, newest first, with a scroll bar that stays on the side
+  FAllScroll := TVertScrollBox.Create(Self);
+  FAllScroll.Parent := FAllPanel;
+  FAllScroll.Align := TAlignLayout.Client;
+  FAllScroll.Margins.Rect := RectF(12, 0, 4, 0);
+  FAllScroll.ShowScrollBars := True;
+  FAllScroll.AutoHide := False;
+
+  FAllList := TLayout.Create(Self);
+  FAllList.Parent := FAllScroll;
+  FAllList.Align := TAlignLayout.Top;
+  FAllList.Margins.Right := 10; // room for the scroll bar
+  FAllList.Height := 40;
+end;
+
+procedure TfrmMain.RefreshAllList;
+const
+  ARowH = 56;
+var
+  I, N: Integer;
+  Y: Single;
+  L: TLabel;
+begin
+  if FAllList = nil then
+    Exit;
+  N := FResults.Count;
+  if N = 0 then
+    FAllTitle.Text := 'All runs'
+  else
+    FAllTitle.Text := Format('All runs (%d)', [N]);
+  FAllList.BeginUpdate;
+  try
+    FAllList.DeleteChildren;
+    Y := 0;
+    for I := N - 1 downto 0 do
+    begin
+      MakeRunRow(FAllList, I, Y, ARowH - 4, True);
+      Y := Y + ARowH;
+    end;
+    if N = 0 then
+    begin
+      L := TLabel.Create(Self);
+      L.Parent := FAllList;
+      L.Align := TAlignLayout.Top;
+      L.Height := 40;
+      L.Text := 'No runs yet';
+      StyleLabel(L, 15, clrSubtle, False, TTextAlign.Center);
+      Y := 40;
+    end;
+    FAllList.Height := Y;
+  finally
+    FAllList.EndUpdate;
+  end;
+end;
+
+procedure TfrmMain.AllButtonClick(Sender: TObject);
 begin
   if FRunning then
+    Exit;
+  RefreshAllList;
+  FAllScroll.ViewportPosition := PointF(0, 0);
+  FAllPanel.Visible := True;
+  FAllPanel.BringToFront;
+end;
+
+procedure TfrmMain.AllDoneClick(Sender: TObject);
+begin
+  FAllPanel.Visible := False;
+end;
+
+{ ---- message / confirmation box ---- }
+
+procedure TfrmMain.CreateDialogPanel;
+var
+  Row: TLayout;
+begin
+  FDialogPanel := TRectangle.Create(Self);
+  FDialogPanel.Parent := Self;
+  FDialogPanel.Align := TAlignLayout.Contents;
+  FDialogPanel.Fill.Kind := TBrushKind.Solid;
+  FDialogPanel.Fill.Color := TAlphaColor($C0000000);
+  FDialogPanel.Stroke.Kind := TBrushKind.None;
+  FDialogPanel.HitTest := True;
+  FDialogPanel.Visible := False;
+
+  FDialogBox := TRectangle.Create(Self);
+  FDialogBox.Parent := FDialogPanel;
+  FDialogBox.Align := TAlignLayout.Center;
+  FDialogBox.Width := 300;
+  FDialogBox.Height := 250;
+  FDialogBox.XRadius := 12;
+  FDialogBox.YRadius := 12;
+  FDialogBox.Fill.Color := clrPanel;
+  FDialogBox.Stroke.Color := clrSubtle;
+  FDialogBox.Padding.Rect := RectF(16, 12, 16, 16);
+
+  FDialogTitle := TLabel.Create(Self);
+  FDialogTitle.Parent := FDialogBox;
+  FDialogTitle.Align := TAlignLayout.Top;
+  FDialogTitle.Height := 32;
+  StyleLabel(FDialogTitle, 18, clrText, True, TTextAlign.Center);
+
+  Row := TLayout.Create(Self);
+  Row.Parent := FDialogBox;
+  Row.Align := TAlignLayout.Bottom;
+  Row.Height := 44;
+  Row.Margins.Top := 12;
+  Row.OnResize := DialogRowResize;
+  FDialogCancel := MakeButton(Row, 'Cancel', clrBtnOption, DialogCancelClick);
+  FDialogOk := MakeButton(Row, 'OK', clrBtnSettings, DialogOkClick);
+
+  FDialogText := TLabel.Create(Self);
+  FDialogText.Parent := FDialogBox;
+  FDialogText.Align := TAlignLayout.Client;
+  StyleLabel(FDialogText, 15, clrText, False, TTextAlign.Center);
+  FDialogText.WordWrap := True;
+end;
+
+procedure TfrmMain.DialogRowResize(Sender: TObject);
+const
+  Gap = 8;
+var
+  Row: TLayout;
+  W: Single;
+begin
+  Row := TLayout(Sender);
+  if FDialogCancel.Visible then
+  begin
+    // Cancel on the left, the action on the right
+    W := (Row.Width - Gap) / 2;
+    FDialogCancel.SetBounds(0, 0, W, Row.Height);
+    FDialogOk.SetBounds(W + Gap, 0, W, Row.Height);
+  end
+  else
+    FDialogOk.SetBounds(0, 0, Row.Width, Row.Height);
+end;
+
+procedure TfrmMain.ShowDialog(const Title, Text, OkText, CancelText: string;
+  OkColor: TAlphaColor; const Action: TProc);
+begin
+  // OkText runs Action; no CancelText = just an OK button
+  FDialogTitle.Text := Title;
+  FDialogText.Text := Text;
+  FDialogOk.Text := OkText;
+  FDialogOk.Color := OkColor;
+  FDialogCancel.Text := CancelText;
+  FDialogCancel.Visible := CancelText <> '';
+  FDialogAction := Action;
+  DialogRowResize(FDialogOk.Parent);
+  FDialogPanel.Visible := True;
+  FDialogPanel.BringToFront;
+end;
+
+procedure TfrmMain.DialogOkClick(Sender: TObject);
+var
+  Action: TProc;
+begin
+  FDialogPanel.Visible := False;
+  Action := FDialogAction;
+  FDialogAction := nil;
+  if Assigned(Action) then
+    Action();
+end;
+
+procedure TfrmMain.DialogCancelClick(Sender: TObject);
+begin
+  FDialogPanel.Visible := False;
+  FDialogAction := nil;
+end;
+
+function TfrmMain.OverlayOpen: Boolean;
+begin
+  Result := FSettingsPanel.Visible or FCarPanel.Visible or FSlipPanel.Visible
+    or FAllPanel.Visible or FDialogPanel.Visible;
+end;
+
+procedure TfrmMain.btnSettingsClick(Sender: TObject);
+begin
+  if FRunning or OverlayOpen then
     Exit;
   UpdateSettingsTexts;
   FSettingsPanel.Visible := True;
@@ -2140,16 +3343,26 @@ begin
 end;
 
 procedure TfrmMain.FitPanels;
+var
+  KbPad: TRectF;
 begin
   // The full-screen panels (Settings, Car, time slip) cover the whole form,
   // which ignores the form's Padding, so give them the same padding to keep
   // their buttons clear of the status bar and the Android navigation bar.
+  // While the on-screen keyboard is up the Settings and Car screens also
+  // stop above it, so the box being typed in can be scrolled into view.
+  KbPad := Padding.Rect;
+  KbPad.Bottom := Max(KbPad.Bottom, FKeyboardH);
   if FSettingsPanel <> nil then
-    FSettingsPanel.Padding.Rect := Padding.Rect;
+    FSettingsPanel.Padding.Rect := KbPad;
   if FCarPanel <> nil then
-    FCarPanel.Padding.Rect := Padding.Rect;
+    FCarPanel.Padding.Rect := KbPad;
   if FSlipPanel <> nil then
     FSlipPanel.Padding.Rect := Padding.Rect;
+  if FAllPanel <> nil then
+    FAllPanel.Padding.Rect := Padding.Rect;
+  if FDialogPanel <> nil then
+    FDialogPanel.Padding.Rect := Padding.Rect;
 end;
 
 function TfrmMain.MakeButton(AParent: TFmxObject; const AText: string;
@@ -2304,8 +3517,11 @@ end;
 
 procedure TfrmMain.StartRun;
 begin
-  if FSettingsPanel.Visible then
+  if OverlayOpen then
     Exit;
+  // a new run in the middle of one: the old one goes in the history as stopped
+  if FRunning and (FUserLaunched or (FPhase in [tpWaiting, tpCountdown, tpGreen])) then
+    RecordEarlyEnd(eeStopped);
   ResetTree;
   FRunning := True;
   FPhase := tpStaging;
@@ -2424,7 +3640,8 @@ begin
         if FCars[FUserLane].Pos >= TooFarIn then
         begin
           FRedLit := True;
-          StopRun('TOO FAR FORWARD - press Reset');
+          RecordEarlyEnd(eeTooFar);
+          StopRun('TOO FAR FORWARD - red light');
           lblVerdict.TextSettings.FontColor := clrRed;
           Exit;
         end;
@@ -2510,6 +3727,8 @@ end;
 
 procedure TfrmMain.Stall(const Why: string);
 begin
+  if FRunning then
+    RecordEarlyEnd(eeStalled);
   FRpm := 0;
   FEngineOn := False;
   UpdateRevs(0);
@@ -2611,6 +3830,9 @@ begin
     LaunchRpm);
 
   R := Default(TRunResult);
+  R.When := Now;
+  R.Launched := True;
+  R.RaceLength := FRaceLength;
   R.Mode := FTreeMode;
   R.BeforeTree := ReleaseMs < FLaneStartMs[FUserLane];
   R.ReactionMs := ReleaseMs - GreenDueMs(FUserLane);
@@ -2626,6 +3848,7 @@ begin
 
   FResults.Add(R);
   FResultIdx := FResults.Count - 1;
+  SaveHistory;
   ShowResult(R);
   UpdateStats;
   UpdateHint;
@@ -2701,7 +3924,6 @@ begin
     R.Outcome := ocWin
   else
     R.Outcome := ocLoss;
-  FResults[FResultIdx] := R;
 
   case R.Outcome of
     ocWin:
@@ -2745,11 +3967,16 @@ begin
     end;
   end;
 
+  // the time slip goes with the run; Save on the slip keeps it for good
+  R.Slip := BuildSlip(R, Verdict, Color);
+  FResults[FResultIdx] := R;
+  SaveHistory;
+
   SetVerdict(Verdict, Color);
   UpdateStats;
   UpdateHint;
   pbTree.Repaint;
-  ShowSlip(R, Verdict, Color);
+  ShowSlip(FResultIdx);
 end;
 
 procedure TfrmMain.ShowResult(const R: TRunResult);
@@ -2846,10 +4073,9 @@ end;
 
 procedure TfrmMain.UpdateStats;
 var
-  I, Good, Fouls: Integer;
+  Good, Fouls: Integer;
   Sum, Best: Double;
   R: TRunResult;
-  Lines: TStringBuilder;
 begin
   Good := 0;
   Fouls := 0;
@@ -2858,7 +4084,7 @@ begin
   for R in FResults do
     if R.Foul then
       Inc(Fouls)
-    else
+    else if R.Launched then
     begin
       Inc(Good);
       Sum := Sum + R.ReactionMs;
@@ -2872,29 +4098,10 @@ begin
     lblStats.Text := Format('Runs %d   Best -.---   Avg -.---   Red %d',
       [FResults.Count, Fouls]);
 
-  // history, newest first: the reaction time of each reaction time run,
-  // the elapsed time of each race (DNF if the car didn't finish)
-  Lines := TStringBuilder.Create;
-  try
-    I := FResults.Count - 1;
-    while (I >= 0) and (I >= FResults.Count - HistoryLines) do
-    begin
-      R := FResults[I];
-      if R.RunMode = rmReaction then
-        Lines.Append(FormatSecs(R.ReactionMs))
-      else if R.Finished then
-        Lines.Append(Format('%.2f', [R.ET], TFormatSettings.Invariant))
-      else if (I = FResultIdx) and FRunning then
-        Lines.Append('-.--') // still on its way down the track
-      else
-        Lines.Append('DNF');
-      Lines.Append(sLineBreak);
-      Dec(I);
-    end;
-    lblHistory.Text := Lines.ToString;
-  finally
-    Lines.Free;
-  end;
+  // the history box (latest runs) and, if it is open, the list of all runs
+  RefreshHistoryBox;
+  if (FAllPanel <> nil) and FAllPanel.Visible then
+    RefreshAllList;
 end;
 
 procedure TfrmMain.btnStartClick(Sender: TObject);
@@ -2907,16 +4114,37 @@ begin
   // Stop ends a run; pressed again (or when idle) it resets the tree,
   // which used to be the Reset button's job
   if FRunning then
-    StopRun('Stopped')
+  begin
+    // once the tree has started (or you have left) the run is kept in the
+    // history as stopped
+    if FUserLaunched or (FPhase in [tpWaiting, tpCountdown, tpGreen]) then
+      RecordEarlyEnd(eeStopped);
+    StopRun('Stopped');
+  end
   else
     ResetTree;
 end;
 
 procedure TfrmMain.btnClearClick(Sender: TObject);
 begin
-  FResults.Clear;
-  ResetTree;
-  UpdateStats;
+  if FRunning or OverlayOpen then
+    Exit;
+  if FResults.Count = 0 then
+  begin
+    ResetTree;
+    Exit;
+  end;
+  // the history is kept between app starts, so ask first
+  ShowDialog('Clear history?',
+    Format('Delete all %d runs and any saved time slips? This cannot be undone.',
+    [FResults.Count]), 'Clear', 'Cancel', clrBtnStop,
+    procedure
+    begin
+      FResults.Clear;
+      SaveHistory; // deletes the file
+      ResetTree;
+      UpdateStats;
+    end);
 end;
 
 procedure TfrmMain.pbTreePaint(Sender: TObject; Canvas: TCanvas);
