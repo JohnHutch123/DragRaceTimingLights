@@ -4371,10 +4371,8 @@ begin
       if FWinLane = 2 then
         LabelText(RectF(LaneX[Lane] - W * 0.19, 0, LaneX[Lane] + W * 0.19, LabelH),
           'TIE', clrBackground, 14)
-      else if Lane = FUserLane then
-        LabelText(RectF(LaneX[Lane] - W * 0.19, 0, LaneX[Lane] + W * 0.19, LabelH),
-          'YOU WIN', clrBackground, 14)
       else
+        // just WIN in either lane: YOU WIN spilled past the bulb housing
         LabelText(RectF(LaneX[Lane] - W * 0.19, 0, LaneX[Lane] + W * 0.19, LabelH),
           'WIN', clrBackground, 14);
     end
