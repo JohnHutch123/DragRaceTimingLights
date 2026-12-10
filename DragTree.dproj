@@ -217,8 +217,8 @@
         <Android_NotificationAccentColor>#000000</Android_NotificationAccentColor>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Cfg_2_Android64)'!=''">
-        <VerInfo_Build>3</VerInfo_Build>
-        <VerInfo_Keys>package=com.johnhutch123.$(MSBuildProjectName);label=Drag Tree;versionCode=3;versionName=2.1.0;persistent=False;restoreAnyVersion=False;installLocation=auto;largeHeap=False;theme=TitleBar;hardwareAccelerated=true;apiKey=;minSdkVersion=24;targetSdkVersion=36</VerInfo_Keys>
+        <VerInfo_Build>8</VerInfo_Build>
+        <VerInfo_Keys>package=com.johnhutch123.$(MSBuildProjectName);label=Drag Tree;versionCode=8;versionName=2.1.0;persistent=False;restoreAnyVersion=False;installLocation=auto;largeHeap=False;theme=TitleBar;hardwareAccelerated=true;apiKey=;minSdkVersion=24;targetSdkVersion=36</VerInfo_Keys>
         <Android_BackgroundColor>#121212</Android_BackgroundColor>
         <Android_DarkBackgroundColor>#121212</Android_DarkBackgroundColor>
         <VerInfo_AutoIncVersion>true</VerInfo_AutoIncVersion>
