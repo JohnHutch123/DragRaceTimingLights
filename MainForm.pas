@@ -276,6 +276,9 @@ type
     FDialRow: TLayout;
     FDialLabels: array[0..1] of TLabel;
     FDialEdits: array[0..1] of TEdit; // 0 = you, 1 = other lane
+    FDialRange: TLabel;          // allowed dial-in range, under the boxes
+    FHideHowTo: Boolean;         // "Don't show again" ticked on the how-to card
+    FFiltering: Boolean;         // NumEditTracking is cleaning a box
 
     // the car and the race
     FCar: TCarSpec;              // the car both lanes drive
@@ -326,6 +329,7 @@ type
     FDialogOk: TTapButton;
     FDialogCancel: TTapButton;
     FDialogAction: TProc;        // run when OK is pressed
+    FDialogCheck: TCheckBox;     // "Don't show again" (how-to card only)
 
     // on-screen keyboard: panels are padded so the boxes stay in view
     FKeyboardH: Single;
@@ -395,6 +399,10 @@ type
     procedure ReadCarEdits;
     procedure CarEditChange(Sender: TObject);
     procedure EditEnter(Sender: TObject);
+    function MakeNumEdit(AParent: TFmxObject; Decimal: Boolean): TEdit;
+    procedure NumEditTracking(Sender: TObject);
+    procedure ShowHowTo;
+    procedure HowToCheckChange(Sender: TObject);
     procedure FormVKShown(Sender: TObject; KeyboardVisible: Boolean;
       const Bounds: TRect);
     procedure FormVKHidden(Sender: TObject; KeyboardVisible: Boolean;
@@ -908,6 +916,9 @@ begin
   FRepeatTimer.OnTimer := RepeatTimerTick;
   ResetTree;
   UpdateStats;
+  // first run: a short how-to, until "Don't show again" is ticked
+  if not FHideHowTo then
+    ShowHowTo;
 {$IFDEF ANDROID}
   // The window isn't on screen yet, so the bar sizes aren't known. Try a
   // few times shortly after start, and again whenever the form resizes
@@ -1090,6 +1101,7 @@ begin
         DefaultYourDial), MinDialIn, MaxDialIn);
       FOtherDial := EnsureRange(Ini.ReadInteger('Options', 'OtherDial',
         DefaultOtherDial), MinDialIn, MaxDialIn);
+      FHideHowTo := Ini.ReadBool('Options', 'HideHowTo', False);
     finally
       Ini.Free;
     end;
@@ -1135,6 +1147,7 @@ begin
       Ini.WriteBool('Options', 'Handicap', FHandicap);
       Ini.WriteInteger('Options', 'YourDial', FYourDial);
       Ini.WriteInteger('Options', 'OtherDial', FOtherDial);
+      Ini.WriteBool('Options', 'HideHowTo', FHideHowTo);
       Ini.UpdateFile;
     finally
       Ini.Free;
@@ -1778,17 +1791,21 @@ begin
     StyleLabel(FDialLabels[I], 15, clrText, True, TTextAlign.Trailing);
     FDialLabels[I].TextSettings.VertAlign := TTextAlign.Center;
 
-    FDialEdits[I] := TEdit.Create(Self);
-    FDialEdits[I].Parent := FDialRow;
-    FDialEdits[I].SetBounds(I * 150 + 70, 4, 76, SetRowH - 16);
-    FDialEdits[I].KeyboardType := TVirtualKeyboardType.DecimalNumberPad;
-    FDialEdits[I].ReturnKeyType := TReturnKeyType.Done;
+    // black text in a white box (see MakeNumEdit), digits and . only
+    FDialEdits[I] := MakeNumEdit(FDialRow, True);
+    TControl(FDialEdits[I].Parent).SetBounds(I * 150 + 70, 4, 76, SetRowH - 16);
     FDialEdits[I].MaxLength := 6;
-    FDialEdits[I].TextSettings.HorzAlign := TTextAlign.Center;
-    FDialEdits[I].OnEnter := EditEnter;
   end;
   FDialEdits[0].Text := FormatDial(FYourDial);
   FDialEdits[1].Text := FormatDial(FOtherDial);
+
+  // the allowed range, under the dial-in boxes
+  FDialRange := TLabel.Create(Self);
+  FDialRange.Parent := FSettingsBox;
+  FDialRange.Height := 20;
+  FDialRange.Text := Format('Dial-in range %s to %s s',
+    [FormatDial(MinDialIn), FormatDial(MaxDialIn)]);
+  StyleLabel(FDialRange, 13, clrSubtle, False, TTextAlign.Center);
 
   FSettingsDone := MakeButton(FSettingsBox, 'Done', clrBtnSettings, SettingsDoneClick);
   FSettingsDone.Height := SetRowH - 8;
@@ -1823,7 +1840,9 @@ begin
     if FDialRow.Visible then
     begin
       FDialRow.SetBounds(0, Y, W, SetRowH - 8);
-      Y := Y + SetRowH;
+      Y := Y + SetRowH - 6;
+      FDialRange.SetBounds(0, Y, W, 20);
+      Y := Y + 26;
     end;
     // a clear gap, then Done at the bottom of the list
     Y := Y + DoneGap;
@@ -1869,6 +1888,7 @@ begin
   for S := Low(TSetting) to High(TSetting) do
     FSettingButtons[S].Visible := SettingTabOf[S] = Tab;
   FDialRow.Visible := Tab = tbRace;
+  FDialRange.Visible := FDialRow.Visible;
   LayoutSettings;
 end;
 
@@ -1912,6 +1932,7 @@ begin
     for I := 0 to 1 do
     begin
       FDialEdits[I].Enabled := FHandicap;
+      TControl(FDialEdits[I].Parent).Enabled := FHandicap; // its white box
       if FHandicap then
         FDialLabels[I].Opacity := 1
       else
@@ -2101,21 +2122,14 @@ var
     begin
       // the number is in a box: tap it to type a value on the number pad,
       // or use - / +
-      E := TEdit.Create(Self);
-      E.Parent := Back;
-      E.Align := TAlignLayout.Right;
-      E.Width := 76;
-      E.Margins.Rect := RectF(0, 5, 5, 5);
-      if AF = cfFinal then
-        E.KeyboardType := TVirtualKeyboardType.DecimalNumberPad
-      else
-        E.KeyboardType := TVirtualKeyboardType.NumberPad;
-      E.ReturnKeyType := TReturnKeyType.Done;
+      // (black text in a white box, only the final drive takes a '.')
+      E := MakeNumEdit(Back, AF = cfFinal);
+      TControl(E.Parent).Align := TAlignLayout.Right;
+      TControl(E.Parent).Width := 76;
+      TControl(E.Parent).Margins.Rect := RectF(0, 5, 5, 5);
       E.MaxLength := 6;
-      E.TextSettings.HorzAlign := TTextAlign.Center;
       E.Tag := Ord(AF);
       E.OnChange := CarEditChange;
-      E.OnEnter := EditEnter;
       FCarEdits[AF] := E;
     end;
     FCarValues[AF] := TLabel.Create(Self);
@@ -2362,7 +2376,7 @@ end;
 procedure TfrmMain.CarEditChange(Sender: TObject);
 begin
   // Enter / Done on the keypad, or the box losing focus
-  if FCarUpdating then
+  if FCarUpdating or FFiltering then
     Exit;
   ReadCarEdits;
 end;
@@ -2372,6 +2386,95 @@ begin
   // a box got focus: once the keyboard is up, make sure the box is in view
   FKbTimer.Enabled := False;
   FKbTimer.Enabled := True;
+end;
+
+function TfrmMain.MakeNumEdit(AParent: TFmxObject; Decimal: Boolean): TEdit;
+var
+  Box: TRectangle;
+begin
+  { A number box: black text on a white background on every platform (the
+    platform styles drew dark text on the dark panels). The white is a
+    rectangle behind the edit, so the caller places Result.Parent, not the
+    edit. Typing anything other than digits (and one '.' when Decimal) is
+    dropped as it is typed. }
+  Box := TRectangle.Create(Self);
+  Box.Parent := AParent;
+  Box.Fill.Kind := TBrushKind.Solid;
+  Box.Fill.Color := TAlphaColors.White;
+  Box.Stroke.Kind := TBrushKind.Solid;
+  Box.Stroke.Color := TAlphaColor($FF9E9E9E);
+  Box.XRadius := 6;
+  Box.YRadius := 6;
+
+  Result := TEdit.Create(Self);
+  Result.Parent := Box;
+  Result.Align := TAlignLayout.Client;
+  Result.Margins.Rect := RectF(2, 1, 2, 1);
+  // no style background (falls back to the normal style if the platform
+  // has no 'transparentedit'), so the white box shows through
+  Result.StyleLookup := 'transparentedit';
+  Result.StyledSettings := Result.StyledSettings - [TStyledSetting.FontColor,
+    TStyledSetting.Size];
+  Result.TextSettings.FontColor := TAlphaColors.Black;
+  Result.TextSettings.Font.Size := 15;
+  Result.TextSettings.HorzAlign := TTextAlign.Center;
+  Result.Caret.Color := TAlphaColors.Black;
+  if Decimal then
+  begin
+    Result.KeyboardType := TVirtualKeyboardType.DecimalNumberPad;
+    Result.FilterChar := '0123456789.,';
+  end
+  else
+  begin
+    Result.KeyboardType := TVirtualKeyboardType.NumberPad;
+    Result.FilterChar := '0123456789';
+  end;
+  Result.TagString := BoolToStr(Decimal, True);
+  Result.ReturnKeyType := TReturnKeyType.Done;
+  Result.OnChangeTracking := NumEditTracking;
+  Result.OnEnter := EditEnter;
+end;
+
+procedure TfrmMain.NumEditTracking(Sender: TObject);
+var
+  E: TEdit;
+  S, Clean: string;
+  I, Caret: Integer;
+  Decimal, HasPoint: Boolean;
+  C: Char;
+begin
+  { FilterChar stops wrong keys on a keyboard, but an on-screen keyboard
+    (or a paste) can still put them in, so clean the text as it changes:
+    digits only, plus one decimal point in a box that takes one. A comma
+    becomes a point. }
+  if FFiltering or not (Sender is TEdit) then
+    Exit;
+  E := TEdit(Sender);
+  Decimal := SameText(E.TagString, 'True');
+  S := E.Text;
+  Clean := '';
+  HasPoint := False;
+  for I := 1 to Length(S) do
+  begin
+    C := S[I];
+    if CharInSet(C, ['0'..'9']) then
+      Clean := Clean + C
+    else if Decimal and CharInSet(C, ['.', ',']) and not HasPoint then
+    begin
+      Clean := Clean + '.';
+      HasPoint := True;
+    end;
+  end;
+  if Clean = S then
+    Exit;
+  Caret := E.CaretPosition - (Length(S) - Length(Clean));
+  FFiltering := True;
+  try
+    E.Text := Clean;
+    E.CaretPosition := EnsureRange(Caret, 0, Length(Clean));
+  finally
+    FFiltering := False;
+  end;
 end;
 
 procedure TfrmMain.FormVKShown(Sender: TObject; KeyboardVisible: Boolean;
@@ -2665,7 +2768,7 @@ const
 var
   R: TRunResult;
   Lines, Cells: TArray<string>;
-  I: Integer;
+  I, Pass: Integer;
   Y: Single;
   L: TLabel;
   Row: TLayout;
@@ -2719,12 +2822,17 @@ begin
   Y := Y + 34;
 
   Lines := R.Slip.Split(['|']);
+  // the YOU / OTHER heading first, right under TIME SLIP, then the rest in
+  // order (slips saved by older versions have the date line first)
+  for Pass := 0 to 1 do
   for I := 0 to High(Lines) do
   begin
     Cells := Lines[I].Split(['^']);
     if Length(Cells) < 2 then
       Continue;
     SetLength(Cells, 4); // missing cells are empty
+    if (Cells[0] = 'H') <> (Pass = 0) then
+      Continue;
     if Cells[0] = 'D' then
     begin
       // date and time on the left, race length on the right
@@ -3067,7 +3175,7 @@ begin
   else if not R.Finished then
     Why := 'The run did not finish, so there is no time slip.'
   else
-    Why := 'Time slip not kept. Press Save on the time slip after a run to keep it.';
+    Why := 'Time Slip not stored.';
   ShowDialog(Format('Run #%d', [Index + 1]), Head + sLineBreak + sLineBreak + Why,
     'OK', '', clrBtnSettings, nil);
 end;
@@ -3210,6 +3318,20 @@ begin
   FDialogCancel := MakeButton(Row, 'Cancel', clrBtnOption, DialogCancelClick);
   FDialogOk := MakeButton(Row, 'OK', clrBtnSettings, DialogOkClick);
 
+  // "Don't show again", above the buttons (how-to card only)
+  FDialogCheck := TCheckBox.Create(Self);
+  FDialogCheck.Parent := FDialogBox;
+  FDialogCheck.Align := TAlignLayout.Bottom;
+  FDialogCheck.Height := 32;
+  FDialogCheck.Margins.Top := 8;
+  FDialogCheck.Text := 'Don''t show again';
+  FDialogCheck.StyledSettings := FDialogCheck.StyledSettings -
+    [TStyledSetting.FontColor, TStyledSetting.Size];
+  FDialogCheck.TextSettings.FontColor := clrText;
+  FDialogCheck.TextSettings.Font.Size := 15;
+  FDialogCheck.Visible := False;
+  FDialogCheck.OnChange := HowToCheckChange;
+
   FDialogText := TLabel.Create(Self);
   FDialogText.Parent := FDialogBox;
   FDialogText.Align := TAlignLayout.Client;
@@ -3247,9 +3369,42 @@ begin
   FDialogCancel.Text := CancelText;
   FDialogCancel.Visible := CancelText <> '';
   FDialogAction := Action;
+  // the normal size, without the how-to card's check box
+  FDialogBox.Height := 250;
+  FDialogCheck.Visible := False;
+  StyleLabel(FDialogText, 15, clrText, False, TTextAlign.Center);
+  FDialogText.TextSettings.VertAlign := TTextAlign.Center;
   DialogRowResize(FDialogOk.Parent);
   FDialogPanel.Visible := True;
   FDialogPanel.BringToFront;
+end;
+
+procedure TfrmMain.ShowHowTo;
+const
+  HowTo =
+    '1. Press START. Both cars roll up and stage.' + sLineBreak + sLineBreak +
+    '2. Hold the BRAKE pad (space bar on a computer) while the ambers count down.'
+    + sLineBreak + sLineBreak +
+    '3. Let go on GREEN to launch. Too soon is a red light.' + sLineBreak + sLineBreak +
+    '4. Your reaction time (RT) and elapsed time (ET) show in the history. ' +
+    'Tap a run to see its time slip.' + sLineBreak + sLineBreak +
+    '5. The gear button opens Settings: tree, race, car and pedals.';
+begin
+  ShowDialog('How to race', HowTo, 'Got it', '', clrBtnSettings, nil);
+  StyleLabel(FDialogText, 14, clrText, False, TTextAlign.Leading);
+  FDialogText.TextSettings.VertAlign := TTextAlign.Leading;
+  FDialogCheck.IsChecked := FHideHowTo;
+  FDialogCheck.Visible := True;
+  FDialogBox.Height := 440;
+end;
+
+procedure TfrmMain.HowToCheckChange(Sender: TObject);
+begin
+  // saved straight away, whichever way the card is closed
+  if not FDialogCheck.Visible then
+    Exit;
+  FHideHowTo := FDialogCheck.IsChecked;
+  SaveSettings;
 end;
 
 procedure TfrmMain.DialogOkClick(Sender: TObject);
@@ -3967,8 +4122,10 @@ begin
     end;
   end;
 
-  // the time slip goes with the run; Save on the slip keeps it for good
+  // the time slip goes with the run and is stored with it in the history
+  // file straight away (the Save button on the slip just shows "Saved")
   R.Slip := BuildSlip(R, Verdict, Color);
+  R.SlipKept := True;
   FResults[FResultIdx] := R;
   SaveHistory;
 
