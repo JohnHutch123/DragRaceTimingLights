@@ -401,6 +401,9 @@ type
     procedure EditEnter(Sender: TObject);
     function MakeNumEdit(AParent: TFmxObject; Decimal: Boolean): TEdit;
     procedure NumEditTracking(Sender: TObject);
+    procedure NumEditKeyDown(Sender: TObject; var Key: Word;
+      var KeyChar: WideChar; Shift: TShiftState);
+    procedure CleanNumEdit(E: TEdit);
     procedure ShowHowTo;
     procedure HowToCheckChange(Sender: TObject);
     procedure FormVKShown(Sender: TObject; KeyboardVisible: Boolean;
@@ -1617,6 +1620,14 @@ var
   P: TPedal;
   IsSpace: Boolean;
 begin
+  // typing in a number box: B / T / C / Space / Enter are not pedals or
+  // START there, and anything but a number is dropped
+  if (Focused <> nil) and (Focused.GetObject is TEdit)
+    and TEdit(Focused.GetObject).ParentedVisible then
+  begin
+    NumEditKeyDown(Focused.GetObject, Key, KeyChar, Shift);
+    Exit;
+  end;
   T := NowMs;
   IsSpace := (KeyChar = ' ') or (Key = vkSpace);
   // pedal keys (foot sensors, or Space on Windows), Enter starts a run
@@ -2432,24 +2443,58 @@ begin
   Result.TagString := BoolToStr(Decimal, True);
   Result.ReturnKeyType := TReturnKeyType.Done;
   Result.OnChangeTracking := NumEditTracking;
+  Result.OnKeyDown := NumEditKeyDown;
   Result.OnEnter := EditEnter;
+end;
+
+procedure TfrmMain.NumEditKeyDown(Sender: TObject; var Key: Word;
+  var KeyChar: WideChar; Shift: TShiftState);
+begin
+  { A key typed into a number box: drop anything but a digit (or '.' / ','
+    in a box that takes a decimal). Control keys (backspace, arrows, Tab)
+    come with KeyChar #0 or below a space and pass, and so do Ctrl / Cmd
+    shortcuts such as paste (the paste is cleaned up by NumEditTracking).
+    FilterChar alone didn't stop letters on Windows. }
+  if (KeyChar < ' ') or (ssCtrl in Shift) or (ssCommand in Shift)
+    or not (Sender is TEdit) then
+    Exit;
+  if CharInSet(KeyChar, ['0'..'9']) then
+    Exit;
+  if SameText(TEdit(Sender).TagString, 'True') and CharInSet(KeyChar, ['.', ',']) then
+    Exit;
+  KeyChar := #0;
 end;
 
 procedure TfrmMain.NumEditTracking(Sender: TObject);
 var
   E: TEdit;
+begin
+  { The text changed (typed, pasted, or from an on-screen keyboard that
+    doesn't send key events). Clean it just after this event, once the edit
+    has finished its own update; changing it inside the event could be
+    undone by the edit. }
+  if FFiltering or not (Sender is TEdit) then
+    Exit;
+  E := TEdit(Sender);
+  CleanNumEdit(E);
+  TThread.ForceQueue(nil,
+    procedure
+    begin
+      CleanNumEdit(E);
+    end);
+end;
+
+procedure TfrmMain.CleanNumEdit(E: TEdit);
+var
   S, Clean: string;
   I, Caret: Integer;
   Decimal, HasPoint: Boolean;
   C: Char;
 begin
-  { FilterChar stops wrong keys on a keyboard, but an on-screen keyboard
-    (or a paste) can still put them in, so clean the text as it changes:
-    digits only, plus one decimal point in a box that takes one. A comma
-    becomes a point. }
-  if FFiltering or not (Sender is TEdit) then
+  // digits only, plus one decimal point in a box that takes one (a comma
+  // becomes a point)
+  if FFiltering then
     Exit;
-  E := TEdit(Sender);
   Decimal := SameText(E.TagString, 'True');
   S := E.Text;
   Clean := '';
