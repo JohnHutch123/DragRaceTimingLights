@@ -2787,9 +2787,9 @@ begin
   // its colour in place of "you").
   Acc := '';
   Opp := OppLane;
+  Add('H', SurfaceNames[FSurface], 'YOU', 'OTHER');
   Add('D', FormatDateTime('ddd d mmm yyyy  hh:nn', R.When),
     RaceLengthNames[R.RaceLength], '');
-  Add('H', SurfaceNames[FSurface], 'YOU', 'OTHER');
   if R.Handicap then
     Add('R', 'Dial-in', FormatDial(FYourDial), FormatDial(FOtherDial));
   Add('R', 'Reaction', FormatSecs(R.ReactionMs), FormatSecs(R.OppReactionMs));
@@ -2814,7 +2814,7 @@ var
   R: TRunResult;
   Lines, Cells: TArray<string>;
   I, Pass: Integer;
-  Y: Single;
+  Y, RowsW: Single;
   L: TLabel;
   Row: TLayout;
 
@@ -2830,14 +2830,22 @@ var
     StyleLabel(Result, 14, Color, Bold, HAlign);
   end;
 
+  procedure Place(C: TControl; H: Single);
+  begin
+    // Each line is put at its own Y, not top-aligned: with top alignment FMX
+    // could stack the lines in another order (the YOU / OTHER line ended up
+    // at the bottom of the slip).
+    C.Align := TAlignLayout.None;
+    C.SetBounds(0, Y, RowsW, H);
+    C.Anchors := [TAnchorKind.akLeft, TAnchorKind.akTop, TAnchorKind.akRight];
+    Y := Y + H;
+  end;
+
   function NewRow: TLayout;
   begin
     Result := TLayout.Create(Self);
     Result.Parent := FSlipRows;
-    Result.Align := TAlignLayout.Top;
-    Result.Position.Y := Y;
-    Result.Height := RowH;
-    Y := Y + RowH;
+    Place(Result, RowH);
   end;
 
   procedure AddRow(const Caption, You, Other: string; Bold: Boolean);
@@ -2859,12 +2867,11 @@ begin
   FSlipIdx := Index;
   FSlipRows.DeleteChildren;
   Y := 0;
+  RowsW := FSlipBox.Width - FSlipBox.Padding.Left - FSlipBox.Padding.Right;
 
-  L := AddLabel(FSlipRows, 'TIME SLIP', TAlignLayout.Top, 0, clrText, True,
+  L := AddLabel(FSlipRows, 'TIME SLIP', TAlignLayout.None, 0, clrText, True,
     TTextAlign.Center);
-  L.Position.Y := Y;
-  L.Height := 34;
-  Y := Y + 34;
+  Place(L, 34);
 
   Lines := R.Slip.Split(['|']);
   // the YOU / OTHER heading first, right under TIME SLIP, then the rest in
@@ -2893,14 +2900,12 @@ begin
       AddRow(Cells[1], Cells[2], Cells[3], False)
     else if Cells[0] = 'V' then
     begin
-      L := AddLabel(FSlipRows, Cells[1], TAlignLayout.Top, 0,
+      L := AddLabel(FSlipRows, Cells[1], TAlignLayout.None, 0,
         TAlphaColor(StrToInt64Def('$' + Cells[2], Int64(clrText))), True,
         TTextAlign.Center);
-      L.Position.Y := Y;
-      L.Height := 44;
+      Place(L, 44);
       L.TextSettings.Font.Size := 18;
       L.WordWrap := True;
-      Y := Y + 44;
     end;
   end;
   FSlipRows.Height := Y;
