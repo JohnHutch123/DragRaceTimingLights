@@ -1,7 +1,7 @@
 ﻿[ClosedView_RDpcRHJhZ1JhY2VUaW1pbmdMaWdodHNcTWFpbkZvcm0ucGFz]
 Module=D:\DragRaceTimingLights\MainForm.pas
-CursorX=5
-CursorY=1507
+CursorX=83
+CursorY=1499
 TopLine=1493
 LeftCol=1
 Elisions=
@@ -37,4 +37,14 @@ LeftCol=1
 Elisions=
 Bookmarks=
 EditViewName=c:\program files (x86)\embarcadero\studio\23.0\source\rtl\android\Androidapi.Jni.pas
+
+[ClosedView_RDpcRHJhZ1JhY2VUaW1pbmdMaWdodHNcRHJhZ1RyZWUuZHBy]
+Module=D:\DragRaceTimingLights\DragTree.dpr
+CursorX=105
+CursorY=18
+TopLine=3
+LeftCol=1
+Elisions=
+Bookmarks=
+EditViewName=D:\DragRaceTimingLights\DragTree.dpr
 
